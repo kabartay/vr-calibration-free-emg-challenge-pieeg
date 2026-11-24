@@ -57,6 +57,8 @@ PRESETS: dict[str, LgbmPreset | CnnPreset] = {
     "lgbm-imu": LgbmPreset({"features": _IMU_ONLY}),
     # whole-recording standardisation (needs disclosure; see docs/DESIGN.md before adopting)
     "lgbm-groupz": LgbmPreset({"group_standardise": True}),
+    "lgbm-cov": LgbmPreset({"features": FeatureConfig(emg_cov=True)}),
+    "lgbm-cov2": LgbmPreset({"features": FeatureConfig(emg_cov=True, emg_cov_low=True)}),
     # 1-D CNN on the raw window
     "cnn": CnnPreset(),
     "cnn-shift1": CnnPreset({"channel_shift": 1}),

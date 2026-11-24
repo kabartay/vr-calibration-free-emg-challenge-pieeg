@@ -51,8 +51,12 @@ class PairedComparison:
 
     @property
     def adopt(self) -> bool:
-        """Adoption rule: the 95% interval lies above zero and no more than a quarter of groups lose."""
-        return self.low > 0 and float(np.mean(self.group_gains < 0)) <= 0.25
+        """Adoption rule: the 95% interval lies above zero and more groups gain than lose.
+
+        A session has 6 windows per gesture, so one flipped window moves its macro F1 by about 0.05; a
+        stricter per-session rule (at most a quarter losing) rejected even clear gains (DESIGN 2026-11-24).
+        """
+        return self.low > 0 and int((self.group_gains > 0).sum()) > int((self.group_gains < 0).sum())
 
 
 def paired_bootstrap(

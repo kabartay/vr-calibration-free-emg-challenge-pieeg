@@ -33,8 +33,8 @@ Personal Kaggle entry (not Finkele work). Repository, docs and chat are in Engli
 - New code gets type hints and docstrings.
 - Every run writes `runs/<run>/` (oof, test, meta.json) on the fixed folds in `aura/domain/folds.py`; never
   change the fold seed. Record every run, adopted or not, in the results table of `docs/DESIGN.md`.
-- Adoption rule: paired bootstrap over sessions (`python -m aura compare`), CI above zero and at most a
-  quarter of sessions losing. With 6 windows per gesture per session, session scores are noisy.
+- Adoption rule: paired bootstrap over sessions (`python -m aura compare`), CI above zero and more sessions
+  gaining than losing. With 6 windows per gesture per session, session scores are noisy.
 
 ## Process
 

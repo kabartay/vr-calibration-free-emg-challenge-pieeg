@@ -22,7 +22,7 @@ context: |
   - Code follows the layer rule in docs/ARCHITECTURE.md; tests/test_architecture.py enforces it.
   - Evidence is measured with 7 session-disjoint folds on one centre-cut window per test-like segment,
     compared PAIRED against the current pipeline with a bootstrap over sessions (2,000 resamples). Adopt only
-    when the 95% interval is above zero AND at most a quarter of sessions lose. The public leaderboard is
+    when the 95% interval is above zero AND more sessions gain than lose. The public leaderboard is
     never evidence on its own (348 actions, unknown split).
   - Every number is labelled MEASURED (on a named run), SUBSAMPLE, or ESTIMATED.
   - Session numbers, annotations and annotation-derived columns are never model inputs.

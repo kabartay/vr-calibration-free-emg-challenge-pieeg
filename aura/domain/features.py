@@ -8,6 +8,8 @@ The feature groups are separable so validation can ask which of them survive a n
   correlations, zero crossings, slope changes, Hjorth parameters, spectral shape.
 - ``emg_time``: how activity moves within the 1.4 s (onset or release inside the window).
 - ``imu``: motion of the forearm and wrist from the centred accelerometer and gyroscope.
+- ``emg_cov`` (off by default): log-Euclidean tangent vector of the trace-normalised channel
+  covariance, the usual Riemannian feature for cross-subject EMG/EEG; free of overall gain.
 
 The EMG is high-passed by subtracting a centred moving average. The device's raw channels carry large
 slow drifts (hundreds of thousands of counts in some sessions) that the per-window centring of the test
@@ -37,6 +39,9 @@ class FeatureConfig:
         emg_pattern: Amplitude-free per-channel and cross-channel shape features.
         emg_time: Activity profile over the window's quarters.
         imu: Accelerometer and gyroscope features.
+        emg_cov: Matrix logarithm of the trace-normalised 8x8 covariance (36 values).
+        emg_cov_low: The same for the low band (the moving average removed by the high-pass, below
+            about 25 Hz), which carries movement and slow muscle activity.
         highpass_rows: Moving-average length (rows) subtracted from the EMG; 9 rows at about
             225 rows/s is a high-pass near 25 Hz.
         rows_per_second: Nominal rate used to place the spectral bands.
@@ -46,6 +51,8 @@ class FeatureConfig:
     emg_pattern: bool = True
     emg_time: bool = True
     imu: bool = True
+    emg_cov: bool = False
+    emg_cov_low: bool = False
     highpass_rows: int = 9
     rows_per_second: float = 225.0
 
@@ -118,7 +125,32 @@ def feature_names(config: FeatureConfig) -> list[str]:
             names += [f"imu_{stat}_{c}" for c in IMU_CHANNELS]
         names += ["imu_log_acc_norm_std", "imu_log_gyro_norm_std", "imu_log_gyro_norm_max"]
         names += [f"imu_gyro_q{q}_rel" for q in range(_QUARTERS)]
+    if config.emg_cov:
+        names += [f"emg_logcov_{a}_{b}" for a, b in _upper_pairs(EMG_CHANNELS)]
+    if config.emg_cov_low:
+        names += [f"emg_logcov_low_{a}_{b}" for a, b in _upper_pairs(EMG_CHANNELS)]
     return names
+
+
+def _upper_pairs(channels: tuple[str, ...]) -> list[tuple[str, str]]:
+    n = len(channels)
+    return [(channels[i], channels[j]) for i in range(n) for j in range(i, n)]
+
+
+def log_covariance(x: np.ndarray, shrinkage: float = 0.01) -> np.ndarray:
+    """Upper triangle (with diagonal) of logm(C / trace(C)) for the ``(n, c)`` signal ``x``.
+
+    Off-diagonal entries are scaled by sqrt(2) so the vector's norm equals the matrix's Frobenius norm.
+    A little shrinkage towards the identity keeps the logarithm finite for flat channels.
+    """
+    c = np.cov(x.T)
+    c = c / (np.trace(c) + _EPS)
+    c = (1 - shrinkage) * c + shrinkage * np.eye(c.shape[0]) / c.shape[0]
+    w, v = np.linalg.eigh(c)
+    logm = (v * np.log(np.clip(w, 1e-10, None))) @ v.T
+    iu = np.triu_indices(c.shape[0])
+    scale = np.where(iu[0] == iu[1], 1.0, np.sqrt(2.0))
+    return logm[iu] * scale
 
 
 def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
@@ -173,6 +205,10 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
             np.array([np.log(acc_norm.std() + _EPS), np.log(gyro_norm.std() + _EPS), np.log(gyro_norm.max() + _EPS)]),
             np.log(gq + _EPS) - np.log(gq.mean() + _EPS),
         ]
+    if config.emg_cov:
+        out.append(log_covariance(hp))
+    if config.emg_cov_low:
+        out.append(log_covariance(low - low.mean(axis=0)))
     return np.concatenate(out).astype(np.float32)
 
 

@@ -14,13 +14,13 @@
 
 ## 3. Baselines
 
-- [ ] 3.1 LightGBM, training crops 0/0.5/1, centre evaluation. Verify: `python -m aura cv --model lgbm`
-- [ ] 3.2 Training crop positions: centre-heavy (0.3-0.7), wide (0-1 x5), centre only. Verify: `python -m aura compare --base lgbm --new lgbm-c5` etc.
-- [ ] 3.3 CNN baseline. Verify: `python -m aura cv --model cnn`
-- [ ] 3.4 First submission file written. Verify: `python -m aura submit --model lgbm` writes submissions/lgbm.csv with 348 rows
+- [x] 3.1 LightGBM, training crops 0/0.5/1, centre evaluation: 0.5465 (MEASURED, `lgbm`). Verify: `python -m aura cv --model lgbm`
+- [x] 3.2 Training crop positions: c5 0.5876, w5 0.5618, c1 0.5443 (MEASURED); c5 adopted. Verify: `python -m aura compare --base lgbm --new lgbm-c5`
+- [x] 3.3 CNN baseline: 0.4823 with 7 crops (MEASURED, `cnn-c7`). Verify: `python -m aura cv --model cnn --run cnn-c7 ...`
+- [x] 3.4 First submission file written: submissions/lgbm-cov.csv, 348 rows in sample order (MEASURED). Verify: `python -m aura submit --model lgbm-cov`
 
 ## 4. Docs
 
 - [x] 4.1 docs/COMPETITION.md, docs/DATA.md, docs/ARCHITECTURE.md written
-- [ ] 4.2 docs/DESIGN.md decisions and results table; README
-- [ ] 4.3 `.venv/bin/ruff check aura tests scripts` clean
+- [x] 4.2 docs/DESIGN.md decisions and results table; README
+- [x] 4.3 `.venv/bin/ruff check aura tests scripts` clean

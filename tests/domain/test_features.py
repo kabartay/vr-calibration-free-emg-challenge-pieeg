@@ -16,6 +16,8 @@ def test_names_match_vector_for_every_group_combination():
         FeatureConfig(),
         FeatureConfig(imu=False),
         FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False),
+        FeatureConfig(emg_cov=True),
+        FeatureConfig(emg_cov=True, emg_cov_low=True),
     ):
         assert window_features(_window(), config).shape == (len(feature_names(config)),)
 
@@ -41,3 +43,8 @@ def test_standardise_within_groups():
     x = np.arange(12, dtype=float).reshape(6, 2)
     z = standardise_within_groups(x, np.array([0, 0, 0, 1, 1, 1]))
     assert np.allclose(z[:3].mean(0), 0) and np.allclose(z[3:].mean(0), 0)
+
+
+def test_log_covariance_ignores_gain():
+    config = FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False, imu=False, emg_cov=True)
+    assert np.allclose(window_features(_window(1.0), config), window_features(_window(5.0), config), atol=1e-4)

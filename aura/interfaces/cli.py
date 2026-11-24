@@ -190,7 +190,9 @@ def main(argv: list[str] | None = None) -> None:
     for name, func in (("cv", cmd_cv), ("submit", cmd_submit)):
         p = sub.add_parser(name)
         p.add_argument("--model", required=True, choices=sorted(PRESETS))
-        p.add_argument("--train-positions", default="0,0.5,1", help="crop positions of the training windows")
+        p.add_argument(
+            "--train-positions", default="0.3,0.4,0.5,0.6,0.7", help="crop positions of the training windows"
+        )
         p.add_argument("--seed", type=int, default=0)
         p.add_argument("--run", help="run folder name (default: model name)")
         if name == "submit":

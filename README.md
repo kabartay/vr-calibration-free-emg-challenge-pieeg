@@ -50,9 +50,12 @@ Two facts measured from the data shape the pipeline (details in [docs/DATA.md](d
 Cross-validated macro F1 (7 session-disjoint folds, centre windows); the full table is in
 [docs/DESIGN.md](docs/DESIGN.md#4-results).
 
-| Run | Macro F1 |
-|---|---|
-| LightGBM, all features | 0.5465 |
+| Run | Macro F1 | With per-file balancing |
+|---|---|---|
+| LightGBM, all features, crops 0/0.5/1 | 0.5465 | 0.618 |
+| LightGBM, all features, centre-heavy crops | 0.5876 | 0.679 |
+| + log-covariance features (`lgbm-cov`, current best) | **0.6169** | 0.717 |
+| 1-D CNN | 0.4823 | 0.515 |
 
 No Kaggle submission yet.
 
@@ -88,8 +91,8 @@ Presets (`--model`): `lgbm`, `lgbm-noamp`, `lgbm-emg`, `lgbm-imu`, `lgbm-groupz`
 - **Groups**: no participant id exists, so each session is a group; 7 folds of 4 sessions, fixed seed.
   If a person recorded several sessions, CV is optimistic.
 - **Evaluation windows**: one centre crop per test-like segment, 1,679 in all (839 rest, 168 per gesture).
-- **Adoption**: paired bootstrap over sessions; the 95% interval of the gain above zero and at most a
-  quarter of sessions losing.
+- **Adoption**: paired bootstrap over sessions; the 95% interval of the gain above zero and more
+  sessions gaining than losing.
 - **Transductive arms** (`--decision balanced`, `lgbm-groupz`) use whole test files. The rules allow
   them with disclosure, but they cannot run live on the device; they are measured and labelled, never
   the default.

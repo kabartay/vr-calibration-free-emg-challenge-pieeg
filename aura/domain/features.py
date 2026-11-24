@@ -1,0 +1,197 @@
+"""Hand-crafted EMG and IMU features of one window, in numpy.
+
+The feature groups are separable so validation can ask which of them survive a new person:
+
+- ``emg_amplitude``: log amplitudes per channel. Strong within a person; electrode contact and arm
+  size change them between people.
+- ``emg_pattern``: amplitude-free shape of the activity: share of RMS per channel, inter-channel
+  correlations, zero crossings, slope changes, Hjorth parameters, spectral shape.
+- ``emg_time``: how activity moves within the 1.4 s (onset or release inside the window).
+- ``imu``: motion of the forearm and wrist from the centred accelerometer and gyroscope.
+
+The EMG is high-passed by subtracting a centred moving average. The device's raw channels carry large
+slow drifts (hundreds of thousands of counts in some sessions) that the per-window centring of the test
+files does not remove.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import combinations
+
+import numpy as np
+
+from aura.domain.windows import EMG_CHANNELS, IMU_CHANNELS, Window
+
+_EPS = 1e-6
+_BANDS_HZ: tuple[tuple[float, float], ...] = ((0, 10), (10, 25), (25, 45), (45, 70), (70, 125))
+_QUARTERS = 4
+
+
+@dataclass(frozen=True)
+class FeatureConfig:
+    """Which feature groups to compute.
+
+    Attributes:
+        emg_amplitude: Log RMS, MAV, waveform length and low-frequency level per channel.
+        emg_pattern: Amplitude-free per-channel and cross-channel shape features.
+        emg_time: Activity profile over the window's quarters.
+        imu: Accelerometer and gyroscope features.
+        highpass_rows: Moving-average length (rows) subtracted from the EMG; 9 rows at about
+            225 rows/s is a high-pass near 25 Hz.
+        rows_per_second: Nominal rate used to place the spectral bands.
+    """
+
+    emg_amplitude: bool = True
+    emg_pattern: bool = True
+    emg_time: bool = True
+    imu: bool = True
+    highpass_rows: int = 9
+    rows_per_second: float = 225.0
+
+
+def moving_average(x: np.ndarray, k: int) -> np.ndarray:
+    """Centred moving average of ``(n, c)`` rows with edge padding, same shape as ``x``."""
+    if k <= 1:
+        return x.copy()
+    pad = k // 2
+    padded = np.pad(x, ((pad, k - 1 - pad), (0, 0)), mode="edge")
+    csum = np.cumsum(padded, axis=0, dtype=np.float64)
+    csum = np.vstack([np.zeros((1, x.shape[1])), csum])
+    return (csum[k:] - csum[:-k]) / k
+
+
+def _hjorth(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    d1 = np.diff(x, axis=0)
+    d2 = np.diff(d1, axis=0)
+    v0, v1, v2 = x.var(axis=0) + _EPS, d1.var(axis=0) + _EPS, d2.var(axis=0) + _EPS
+    mobility = np.sqrt(v1 / v0)
+    complexity = np.sqrt(v2 / v1) / mobility
+    return mobility, complexity
+
+
+def _crossings(x: np.ndarray, threshold: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Zero-crossing and slope-sign-change rates with an amplitude-relative dead band."""
+    n = max(x.shape[0], 1)
+    zc = ((x[:-1] * x[1:] < 0) & (np.abs(x[:-1] - x[1:]) > threshold)).sum(axis=0) / n
+    d = np.diff(x, axis=0)
+    ssc = ((d[:-1] * d[1:] < 0) & ((np.abs(d[:-1]) > threshold) | (np.abs(d[1:]) > threshold))).sum(axis=0) / n
+    return zc, ssc
+
+
+def _band_shares(x: np.ndarray, rate: float) -> tuple[np.ndarray, np.ndarray]:
+    """Relative power per band and median frequency, per channel."""
+    spec = np.abs(np.fft.rfft(x * np.hanning(x.shape[0])[:, None], axis=0)) ** 2
+    freqs = np.fft.rfftfreq(x.shape[0], d=1.0 / rate)
+    total = spec.sum(axis=0) + _EPS
+    shares = [spec[(freqs >= lo) & (freqs < hi)].sum(axis=0) / total for lo, hi in _BANDS_HZ]
+    cum = np.cumsum(spec, axis=0) / total
+    median_freq = freqs[np.argmax(cum >= 0.5, axis=0)]
+    return np.concatenate(shares), median_freq
+
+
+def _quarter_rms(x: np.ndarray) -> np.ndarray:
+    parts = np.array_split(x, _QUARTERS, axis=0)
+    return np.array([np.sqrt(np.mean(p**2)) if p.size else 0.0 for p in parts])
+
+
+def feature_names(config: FeatureConfig) -> list[str]:
+    """Names of the columns :func:`window_features` returns for ``config``, in order."""
+    ch = EMG_CHANNELS
+    names: list[str] = []
+    if config.emg_amplitude:
+        for stat in ("log_rms", "log_mav", "log_wl", "log_lowfreq"):
+            names += [f"emg_{stat}_{c}" for c in ch]
+        names += ["emg_log_rms_mean", "emg_log_rms_max"]
+    if config.emg_pattern:
+        names += [f"emg_share_{c}" for c in ch]
+        names += [f"emg_logratio_{c}" for c in ch]
+        names += [f"emg_corr_{a}_{b}" for a, b in combinations(ch, 2)]
+        for stat in ("zc", "ssc", "mobility", "complexity", "medfreq"):
+            names += [f"emg_{stat}_{c}" for c in ch]
+        names += [f"emg_band{b}_{c}" for b in range(len(_BANDS_HZ)) for c in ch]
+    if config.emg_time:
+        names += [f"emg_q{q}_rel" for q in range(_QUARTERS)]
+        names += [f"emg_q{q}_share_{c}" for q in (0, _QUARTERS - 1) for c in ch]
+    if config.imu:
+        for stat in ("log_std", "log_range", "log_absdiff", "half_delta"):
+            names += [f"imu_{stat}_{c}" for c in IMU_CHANNELS]
+        names += ["imu_log_acc_norm_std", "imu_log_gyro_norm_std", "imu_log_gyro_norm_max"]
+        names += [f"imu_gyro_q{q}_rel" for q in range(_QUARTERS)]
+    return names
+
+
+def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
+    """Compute the configured features of one window.
+
+    Args:
+        window: A mean-centred window (see :func:`aura.domain.windows.centred`).
+        config: Feature groups and filter settings.
+
+    Returns:
+        ``float32`` vector, columns as in :func:`feature_names`.
+    """
+    emg = window.emg.astype(np.float64)
+    low = moving_average(emg, config.highpass_rows)
+    hp = emg - low
+    rms = np.sqrt(np.mean(hp**2, axis=0)) + _EPS
+    out: list[np.ndarray] = []
+    if config.emg_amplitude:
+        mav = np.mean(np.abs(hp), axis=0) + _EPS
+        wl = np.mean(np.abs(np.diff(hp, axis=0)), axis=0) + _EPS
+        low_std = low.std(axis=0) + _EPS
+        log_rms = np.log(rms)
+        out += [log_rms, np.log(mav), np.log(wl), np.log(low_std), np.array([log_rms.mean(), log_rms.max()])]
+    if config.emg_pattern:
+        share = rms / rms.sum()
+        log_rms = np.log(rms)
+        corr = np.corrcoef(hp.T) if hp.shape[0] > 2 else np.zeros((8, 8))
+        corr = np.nan_to_num(corr)[np.triu_indices(8, k=1)]
+        zc, ssc = _crossings(hp, 0.1 * rms)
+        mobility, complexity = _hjorth(hp)
+        bands, median_freq = _band_shares(hp, config.rows_per_second)
+        out += [share, log_rms - log_rms.mean(), corr, zc, ssc, mobility, complexity, median_freq, bands]
+    if config.emg_time:
+        q = _quarter_rms(hp)
+        out.append(np.log(q + _EPS) - np.log(q.mean() + _EPS))
+        parts = np.array_split(hp, _QUARTERS, axis=0)
+        for p in (parts[0], parts[-1]):
+            pr = np.sqrt(np.mean(p**2, axis=0)) + _EPS if p.size else np.full(8, _EPS)
+            out.append(pr / pr.sum())
+    if config.imu:
+        imu = window.imu.astype(np.float64)
+        half = imu.shape[0] // 2
+        half_delta = imu[half:].mean(axis=0) - imu[:half].mean(axis=0) if half else np.zeros(6)
+        acc_norm = np.linalg.norm(imu[:, :3], axis=1)
+        gyro_norm = np.linalg.norm(imu[:, 3:], axis=1)
+        gq = _quarter_rms(gyro_norm[:, None])
+        out += [
+            np.log(imu.std(axis=0) + _EPS),
+            np.log(np.ptp(imu, axis=0) + _EPS),
+            np.log(np.mean(np.abs(np.diff(imu, axis=0)), axis=0) + _EPS),
+            half_delta,
+            np.array([np.log(acc_norm.std() + _EPS), np.log(gyro_norm.std() + _EPS), np.log(gyro_norm.max() + _EPS)]),
+            np.log(gq + _EPS) - np.log(gq.mean() + _EPS),
+        ]
+    return np.concatenate(out).astype(np.float32)
+
+
+def feature_matrix(windows: list[Window], config: FeatureConfig) -> np.ndarray:
+    """Stack :func:`window_features` for many windows into ``(len(windows), n_features)``."""
+    return np.stack([window_features(w, config) for w in windows])
+
+
+def standardise_within_groups(x: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Z-score every column within each group (session for training, file for test).
+
+    This uses statistics of a whole recording, which the rules allow but require winners to disclose
+    (section 9), and which a live device would only have after a short warm-up. It is an experiment
+    arm, never on by default.
+    """
+    out = np.empty_like(x, dtype=np.float32)
+    for g in np.unique(groups):
+        m = groups == g
+        mu = x[m].mean(axis=0)
+        sd = x[m].std(axis=0) + _EPS
+        out[m] = (x[m] - mu) / sd
+    return out

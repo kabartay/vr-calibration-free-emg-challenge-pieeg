@@ -1,0 +1,40 @@
+schema: spec-driven
+
+context: |
+  ## Project
+
+  Personal entry to the Kaggle competition vr-calibration-free-emg-challenge-pieeg: predict one of six hand
+  gestures (rest, fist, open, pinch, point, thumb-up) for each of 348 test actions, 1.4 s windows of 8-channel
+  EMG and 6-axis IMU from the Aura VR wearable, recorded from people absent from the 28 training sessions.
+  Metric: macro F1. CSV upload; final deadline 2026-12-01 00:00 UTC; 5 submissions a day, 2 final picks.
+  Solo work on one shared Apple M3 Max (another pipeline uses ~3 cores 24/7).
+
+  ## Where the truth lives
+
+  - `openspec/specs/<capability>/spec.md`: what the pipeline does NOW (requirements + scenarios).
+  - `openspec/changes/<slug>/`: work intended or in progress; `changes/archive/`: landed or rejected.
+  - `docs/DESIGN.md`: decision log and every measured number, failures included.
+  - `docs/ARCHITECTURE.md`: layers, ports and where new code goes.
+  - `docs/DATA.md`, `docs/COMPETITION.md`: data facts and competition rules.
+
+  ## Rules every change follows
+
+  - Code follows the layer rule in docs/ARCHITECTURE.md; tests/test_architecture.py enforces it.
+  - Evidence is measured with 7 session-disjoint folds on one centre-cut window per test-like segment,
+    compared PAIRED against the current pipeline with a bootstrap over sessions (2,000 resamples). Adopt only
+    when the 95% interval is above zero AND at most a quarter of sessions lose. The public leaderboard is
+    never evidence on its own (348 actions, unknown split).
+  - Every number is labelled MEASURED (on a named run), SUBSAMPLE, or ESTIMATED.
+  - Session numbers, annotations and annotation-derived columns are never model inputs.
+  - Whole-recording statistics need the owner's yes and a disclosure note.
+  - Competition data is never committed or uploaded.
+
+rules:
+  proposal:
+    - "Include: Why, What Changes, Non-goals, Falsified by (the held-out result that would reject the change), Cost (CPU/MPS minutes, RAM, disk)."
+    - Cite the source of an adopted idea (paper, notebook, tool) and its own claimed gain.
+  tasks:
+    - Each task names the command that verifies it; tick a task only with the result written next to it.
+    - The last task group updates docs/ (DESIGN.md always; ARCHITECTURE.md if layers or ports change).
+  specs:
+    - Requirements describe observable pipeline behaviour (inputs, outputs, thresholds, evidence), not code structure, except the architecture capability.

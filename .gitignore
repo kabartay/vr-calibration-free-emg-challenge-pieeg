@@ -1,0 +1,19 @@
+# competition data: competition use only, no redistribution (rules 6). Never commit.
+/data
+# experiment outputs (probabilities derived from the data) and logs
+/runs
+/logs
+# competition pages kept for local reference only
+refs/
+# generated submissions
+submissions/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.DS_Store
+.claude/
+*.egg-info/
+/build

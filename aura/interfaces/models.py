@@ -144,6 +144,12 @@ PRESETS: Final[dict[str, Preset]] = {
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 2, "gain_jitter": 0.3},
         "bag-bands + 2 per-channel gain copies of each training window",
     ),
+    "bag-bands-gain4": LgbmPreset(
+        {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "gain_jitter": 0.3}, "bag-bands-gain with 4 copies"
+    ),
+    "bag-bands-gain05": LgbmPreset(
+        {"features": _BANDS, "n_seeds": 3, "gain_copies": 2, "gain_jitter": 0.5}, "bag-bands-gain, log-gain sd 0.5"
+    ),
     "et-cov": SklearnPreset(
         {"learner": "extra_trees", "features": FeatureConfig(emg_cov=True)}, "ExtraTrees, lgbm-cov features"
     ),

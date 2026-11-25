@@ -31,6 +31,7 @@ will check the top models live on the device with new users, which favours a cal
 | 2026-11-24 | Adoption: paired bootstrap over sessions, CI > 0 and more sessions gaining than losing | 6 windows per gesture per session: one flipped window moves a session's macro F1 by ~0.05. The first rule (at most 7 of 28 losing) rejected `lgbm-c5` despite CI [+0.011, +0.072]; relaxed the same day | `aura/domain/metric.py` |
 | 2026-11-24 | Training crops at 0.3, 0.4, 0.5, 0.6, 0.7 by default | Measured best of four crop plans; matches the centre-cut test | results `lgbm-c5` |
 | 2026-11-25 | ~~Final picks: one arg-max file and one balanced file~~ **withdrawn the same day** | The host FAQ (2026-11-13) forbids rebalancing to the protocol's class counts; the balanced file may not be a final pick | DESIGN 5.9 |
+| 2026-11-25 | `bag-bands-gain4` is the main model | +0.030 vs the seed-averaged `lgbm-cov`, CI above zero, 7/28 sessions lose | DESIGN 5.11 |
 | 2026-11-25 | Submissions use the arg-max decision only; the CLI refuses `balanced` for submission files | Host FAQ: no class counts, proportions, rebalancing or priors | `SUBMIT_DECISIONS` in `aura/domain/decision.py` |
 | 2026-11-25 | The test_3 / session 23 overlap is never used | Rules section 6 (no hidden labels, report leakage privately) | DESIGN 5.8 |
 | 2026-11-24 | Per-session feature standardisation dropped | No gain (0.5803 vs 0.5876) and would need disclosure | `lgbm-groupz` |
@@ -60,6 +61,14 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `lgbm-cov` seeds 1, 2 | as `lgbm-cov` | c5 | 0.5 | 0.6192, 0.6321 | | | seed spread about ±0.01 |
 | `lgbm-bands-x3` | mean of `lgbm-bands` seeds 0-2 | c5 | 0.5 | **0.6346** | 0.719 | | vs `lgbm-cov-x3` (0.6164): +0.018, CI [-0.011, +0.045]; **candidate** |
 | `cov-bands-x6` | mean of both, 3 seeds each | c5 | 0.5 | 0.6353 | 0.724 | | vs single `lgbm-cov`: +0.019, CI [-0.001, +0.039] |
+| `bag-bands` | lgbm-bands, 3 boosters averaged inside the model | c5 | 0.5 | 0.6346 | | | equals the mean of 3 separate seed runs; reference for 5.11 |
+| `bag-bands-reg` | bag-bands, 7 leaves, lr 0.02, 900 rounds, feature fraction 0.3, L2 5 | c5 | 0.5 | 0.6316 | | | no gain |
+| `bag-bands-c7` | bag-bands | 0.2-0.8 x7 | 0.5 | 0.6436 | | | +0.009 vs c5 |
+| `bag-bands-gain` | bag-bands + 2 per-channel EMG gain copies (log-gain sd 0.3) | c5 | 0.5 | 0.6449 | | | +0.010 vs bag-bands |
+| `bag-bands-gain05` | as above, log-gain sd 0.5 | c5 | 0.5 | 0.6426 | | | jitter strength not sensitive |
+| **`bag-bands-gain4`** | bag-bands + 4 gain copies (sd 0.3) | c5 | 0.5 | **0.6461** | | | **adopted**: vs `lgbm-cov-x3` +0.030, CI [+0.0004, +0.058], 7/28 lose |
+| `bag-bands-gain-c7` | gain + 7 crops | c7 | 0.5 | 0.6390 | | | does not stack |
+| `cnn-v2-c7` | CNN + notebook augmentation set (time warp, channel dropout, noise, gain 0.35, shift 1) + subject-adversarial head, 60 epochs | c7 | 0.5 | 0.5034 | | | +0.013 over `cnn-shift1-c7`; 3:1 blend with `bag-bands-c7` 0.6509 |
 | `lgbm-nomains` | lgbm-cov, 45-70 Hz left out of spectra | c5 | 0.5 | 0.6088 | | | no gain in CV |
 | `lgbm-eigen` | lgbm-cov + covariance eigenvalue shares | c5 | 0.5 | 0.6146 | | | no gain |
 | `lgbm-full` | bands + eigen + mains-free | c5 | 0.5 | 0.6269 | | | same as bands |
@@ -191,6 +200,20 @@ three; the interval still touches zero, so the gain is likely but not proven. Ma
 eigenvalue shares and model diversity (ExtraTrees, logistic regression) did not help. Seed noise of a
 single LightGBM run is about ±0.01, so single-seed comparisons below 0.02 are not decisive; compare
 seed-averaged runs from now on.
+
+### 5.11 Per-window robustness: bagging and gain augmentation (2026-11-25)
+
+Each LightGBM preset can average several boosters (`n_seeds`), which makes one CV run as steady as
+three separate seeds (`bag-bands` 0.6346 = mean of three runs). On that base:
+
+- Per-channel gain augmentation (copies of each training window with every EMG channel scaled by
+  exp(N(0, 0.3)), simulating electrode contact of a new wearer) is the one lever that helps:
+  2 copies 0.6449, 4 copies 0.6461. Adopted (`bag-bands-gain4`), the first arm to pass the adoption rule
+  against the earlier best.
+- More crops (0.2-0.8) help on their own (+0.009) but not on top of gain augmentation.
+- Stronger tree regularisation does not help.
+- The CNN with the public notebooks' augmentation and a subject-adversarial head rises only to 0.503;
+  the recipe does not close the gap to LightGBM here.
 
 ## 6. Ideas not yet tried
 

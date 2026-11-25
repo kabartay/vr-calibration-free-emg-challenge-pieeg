@@ -40,3 +40,10 @@
 - [x] 8.2 Sub-band + half-window covariances: 3-seed mean 0.6346 vs 0.6164, +0.018 CI [-0.011, +0.045] (MEASURED, `lgbm-bands-x3`)
 - [x] 8.3 Mains-free spectra 0.6088, eigen shares 0.6146, ExtraTrees 0.5484, logistic 0.4968, blends no gain (MEASURED); rejected
 - [x] 8.4 Submitted 2026-11-25 (owner): public LB 0.542 vs 0.563 for `lgbm-cov` (MEASURED); within public-split noise
+
+## 9. Per-window robustness (2026-11-25)
+
+- [x] 9.1 Booster bagging inside the model (`n_seeds`): `bag-bands` 0.6346 = mean of 3 seed runs (MEASURED)
+- [x] 9.2 Gain augmentation: 2 copies 0.6449, 4 copies 0.6461 (+0.030 vs `lgbm-cov-x3`, CI [+0.0004, +0.058]), adopted (MEASURED)
+- [x] 9.3 Regularised trees 0.6316, 7 crops 0.6436, gain + 7 crops 0.6390, CNN v2 0.5034 (MEASURED)
+- [ ] 9.4 Owner: submit `submissions/bag-bands-gain4.csv`?

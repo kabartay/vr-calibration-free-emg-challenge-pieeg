@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import weakref
 import zlib
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -19,6 +19,7 @@ import lightgbm as lgb
 import numpy as np
 
 from aura.adapters.feature_cache import SHARED_CACHE, FeatureCache
+from aura.domain.alignment import recentred_log_vectors
 from aura.domain.errors import ConfigError, DataError, NotFittedError
 from aura.domain.features import FeatureConfig, standardise_within_groups
 from aura.domain.labels import N_CLASSES
@@ -58,6 +59,8 @@ class LgbmConfig:
         gain_copies: Extra copies of every training window with random per-channel EMG gains.
         gain_jitter: Standard deviation of the log gain (0.3: most gains within x0.55-1.8).
         rotations: Extra copies of every training window with the EMG channels rotated by each shift.
+        recentre_cov: Replace the covariance features by covariances recentred on each recording's mean
+            (:mod:`aura.domain.alignment`; per-file statistics, cannot run on a single live window).
 
     Raises:
         ConfigError: If a count is not positive or ``gain_jitter`` is negative.
@@ -72,6 +75,7 @@ class LgbmConfig:
     gain_copies: int = 0
     gain_jitter: float = 0.3
     rotations: tuple[int, ...] = ()
+    recentre_cov: bool = False
 
     def __post_init__(self) -> None:
         if self.rounds < 1 or self.n_seeds < 1 or self.gain_copies < 0 or self.gain_jitter < 0:
@@ -183,7 +187,13 @@ class LgbmClassifier:
         return f"LgbmClassifier(name={self.name!r}, boosters={len(self.boosters)})"
 
     def _matrix(self, windows: WindowSet) -> np.ndarray:
-        x = self.cache.matrix(windows.windows, self.config.features)
+        features = self.config.features
+        if self.config.recentre_cov:
+            plain = replace(features, emg_cov=False, emg_cov_bands=False)
+            covs = self.cache.covariances(windows.windows, features)
+            x = np.hstack([self.cache.matrix(windows.windows, plain), recentred_log_vectors(covs, windows.groups)])
+        else:
+            x = self.cache.matrix(windows.windows, features)
         return standardise_within_groups(x, windows.groups) if self.config.group_standardise else x
 
     def fit(self, train: WindowSet) -> None:

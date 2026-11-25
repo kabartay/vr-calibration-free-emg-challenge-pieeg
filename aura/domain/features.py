@@ -198,20 +198,52 @@ def _upper_pairs(channels: tuple[str, ...]) -> list[tuple[str, str]]:
     return [(channels[i], channels[j]) for i in range(n) for j in range(i, n)]
 
 
-def log_covariance(x: np.ndarray, shrinkage: float = 0.01) -> np.ndarray:
-    """Upper triangle (with diagonal) of logm(C / trace(C)) for the ``(n, c)`` signal ``x``.
+def normalised_covariance(x: np.ndarray, shrinkage: float = 0.01) -> np.ndarray:
+    """Trace-normalised channel covariance of the ``(n, c)`` signal ``x``, shrunk slightly to the identity.
 
-    Off-diagonal entries are scaled by sqrt(2) so the vector's norm equals the matrix's Frobenius norm.
-    A little shrinkage towards the identity keeps the logarithm finite for flat channels.
+    The shrinkage keeps the matrix positive definite (and its logarithm finite) for flat channels.
     """
     c = np.cov(x.T)
     c = c / (np.trace(c) + _EPS)
-    c = (1 - shrinkage) * c + shrinkage * np.eye(c.shape[0]) / c.shape[0]
+    return (1 - shrinkage) * c + shrinkage * np.eye(c.shape[0]) / c.shape[0]
+
+
+def spd_log_vector(c: np.ndarray) -> np.ndarray:
+    """Upper triangle (with diagonal) of logm(c) for a symmetric positive-definite ``c``.
+
+    Off-diagonal entries are scaled by sqrt(2) so the vector's norm equals the matrix's Frobenius norm.
+    """
     w, v = np.linalg.eigh(c)
     logm = (v * np.log(np.clip(w, 1e-10, None))) @ v.T
     iu = np.triu_indices(c.shape[0])
     scale = np.where(iu[0] == iu[1], 1.0, np.sqrt(2.0))
     return logm[iu] * scale
+
+
+def log_covariance(x: np.ndarray, shrinkage: float = 0.01) -> np.ndarray:
+    """:func:`spd_log_vector` of :func:`normalised_covariance` (the ``emg_cov`` features)."""
+    return spd_log_vector(normalised_covariance(x, shrinkage))
+
+
+def covariance_set(window: Window, config: FeatureConfig) -> np.ndarray:
+    """The covariance matrices behind the ``emg_cov`` and ``emg_cov_bands`` features, ``(k, 8, 8)``.
+
+    Order: high-passed full window (``emg_cov``), then each band of :data:`COV_BANDS_HZ` and the two
+    window halves (``emg_cov_bands``). Used by recording-level recentring, which needs the matrices.
+    """
+    emg = window.emg.astype(np.float64)
+    hp = emg - moving_average(emg, config.highpass_rows)
+    mats = []
+    if config.emg_cov:
+        mats.append(normalised_covariance(hp))
+    if config.emg_cov_bands:
+        centred_emg = emg - emg.mean(axis=0)
+        mats += [
+            normalised_covariance(band_pass(centred_emg, config.rows_per_second, lo, hi)) for lo, hi in COV_BANDS_HZ
+        ]
+        half = hp.shape[0] // 2
+        mats += [normalised_covariance(hp[:half]), normalised_covariance(hp[half:])]
+    return np.stack(mats) if mats else np.empty((0, _N_EMG, _N_EMG))
 
 
 def band_pass(x: np.ndarray, rate: float, low: float, high: float) -> np.ndarray:

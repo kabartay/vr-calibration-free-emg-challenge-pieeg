@@ -177,6 +177,15 @@ PRESETS: Final[dict[str, Preset]] = {
         },
         "bag-gain4-noamp with 6 gain copies",
     ),
+    "bag-gain4-noamp-rc": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+            "recentre_cov": True,
+        },
+        "bag-gain4-noamp with covariances recentred per recording (per-file statistics; not live-capable)",
+    ),
     "bag-gain4-r800": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rounds": 800}, "bag-bands-gain4 with 800 rounds"
     ),

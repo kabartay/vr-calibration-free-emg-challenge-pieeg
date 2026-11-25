@@ -68,7 +68,8 @@ Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DA
 | LightGBM, centre-heavy crops | 0.588 | |
 | + log-covariance features (`lgbm-cov`) | 0.617 | 0.563 |
 | + sub-band covariances, 3 seeds (`lgbm-bands-x3`) | 0.635 | 0.542 |
-| **+ per-channel gain augmentation, 3-booster bag (`bag-bands-gain4`)** | **0.646** | **0.588** |
+| + per-channel gain augmentation, 3-booster bag (`bag-bands-gain4`) | 0.646 | 0.588 |
+| **− EMG amplitude features (`bag-gain4-noamp`)** | **0.651** | **0.610** |
 | `lgbm-cov`, rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 |
 | 1-D CNN | 0.482 | |
 
@@ -91,8 +92,8 @@ kaggle competitions download vr-calibration-free-emg-challenge-pieeg -p data/raw
 (cd data/raw && unzip -q vr-calibration-free-emg-challenge-pieeg.zip)
 
 .venv/bin/python -m aura convert                   # Excel -> parquet, once (~1 min)
-.venv/bin/python -m aura cv --model bag-bands-gain4       # cross-validate (~25 min on 4 threads)
-.venv/bin/python -m aura submit --model bag-bands-gain4   # writes submissions/bag-bands-gain4.csv
+.venv/bin/python -m aura cv --model bag-gain4-noamp       # cross-validate (~25 min on 4 threads)
+.venv/bin/python -m aura submit --model bag-gain4-noamp   # writes submissions/bag-gain4-noamp.csv
 ```
 
 ## Commands
@@ -119,7 +120,8 @@ Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/mode
 
 | Preset | Description |
 |---|---|
-| `bag-bands-gain4` | Band covariances, 3 boosters, 4 gain-augmented copies per window (current best) |
+| `bag-gain4-noamp` | Band covariances, no EMG amplitude features, 3 boosters, 4 gain copies (current best) |
+| `bag-bands-gain4` | The same with EMG amplitude features |
 | `lgbm-cov` | Default features + EMG log-covariance |
 | `lgbm` | Default feature groups |
 | `lgbm-cov2` | + covariance of the low band too |

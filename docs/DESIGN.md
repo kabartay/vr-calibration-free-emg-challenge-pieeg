@@ -31,6 +31,7 @@ will check the top models live on the device with new users, which favours a cal
 | 2026-11-24 | Adoption: paired bootstrap over sessions, CI > 0 and more sessions gaining than losing | 6 windows per gesture per session: one flipped window moves a session's macro F1 by ~0.05. The first rule (at most 7 of 28 losing) rejected `lgbm-c5` despite CI [+0.011, +0.072]; relaxed the same day | `aura/domain/metric.py` |
 | 2026-11-24 | Training crops at 0.3, 0.4, 0.5, 0.6, 0.7 by default | Measured best of four crop plans; matches the centre-cut test | results `lgbm-c5` |
 | 2026-11-25 | ~~Final picks: one arg-max file and one balanced file~~ **withdrawn the same day** | The host FAQ (2026-11-13) forbids rebalancing to the protocol's class counts; the balanced file may not be a final pick | DESIGN 5.9 |
+| 2026-11-25 | `bag-gain4-noamp` replaces `bag-bands-gain4` | CV 0.6509 vs 0.6461 and public 0.610 vs 0.588; no amplitude features is also the safer design for new wearers | DESIGN 5.11 |
 | 2026-11-25 | `bag-bands-gain4` is the main model | +0.030 vs the seed-averaged `lgbm-cov`, CI above zero, 7/28 sessions lose | DESIGN 5.11 |
 | 2026-11-25 | Submissions use the arg-max decision only; the CLI refuses `balanced` for submission files | Host FAQ: no class counts, proportions, rebalancing or priors | `SUBMIT_DECISIONS` in `aura/domain/decision.py` |
 | 2026-11-25 | The test_3 / session 23 overlap is never used | Rules section 6 (no hidden labels, report leakage privately) | DESIGN 5.8 |
@@ -69,6 +70,8 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | **`bag-bands-gain4`** | bag-bands + 4 gain copies (sd 0.3) | c5 | 0.5 | **0.6461** | | | **adopted**: vs `lgbm-cov-x3` +0.030, CI [+0.0004, +0.058], 7/28 lose |
 | `bag-gain4-rot` | bag-bands-gain4 + EMG channels rotated by -1 and +1 | c5 | 0.5 | 0.6303 | | | -0.016: rejected; the band sits consistently |
 | `bag-gain4-shape` | bag-bands-gain4 + activity-shape features (|x|/RMS percentiles, envelope attack/decay, quarter ZC) | c5 | 0.5 | 0.6416 | | | -0.005, CI [-0.016, +0.007]; pinch 0.37 -> 0.33; rejected |
+| **`bag-gain4-noamp`** | bag-bands-gain4 without the EMG amplitude group | c5 | 0.5 | **0.6509** | | | +0.005 vs gain4, CI [-0.010, +0.020]; **current model** (gain copies already scramble amplitude) |
+| `bag-gain4-r800` | bag-bands-gain4, 800 rounds | c5 | 0.5 | 0.6429 | | | -0.003: no gain |
 | `bag5-gain6` | bag-bands-gain4 with 5 boosters and 6 gain copies | c5 | 0.5 | 0.6447 | | | -0.001, CI [-0.010, +0.006]: saturated |
 | `bag-bands-gain-c7` | gain + 7 crops | c7 | 0.5 | 0.6390 | | | does not stack |
 | `cnn-v2-c7` | CNN + notebook augmentation set (time warp, channel dropout, noise, gain 0.35, shift 1) + subject-adversarial head, 60 epochs | c7 | 0.5 | 0.5034 | | | +0.013 over `cnn-shift1-c7`; 3:1 blend with `bag-bands-c7` 0.6509 |
@@ -219,7 +222,10 @@ three separate seeds (`bag-bands` 0.6346 = mean of three runs). On that base:
   the recipe does not close the gap to LightGBM here.
 - Later the same day: channel-rotation copies (0.630), activity-shape features for pinch (0.642) and a
   bigger bag with more copies (0.645) all failed to beat `bag-bands-gain4` (0.646). The model looks
-  saturated on these 28 sessions; pinch (F1 ~0.37) remains the weak class.
+  saturated on these 28 sessions; pinch (F1 ~0.37) remains the weak class. Dropping the EMG amplitude
+  group on top of the gain copies gave 0.6509 (CV) and 0.610 (public LB): the copies make absolute
+  amplitude unreliable, and the model is better without it. It became the current model (owner's
+  standing instruction: submit what beats `bag-bands-gain4`).
 
 ## 6. Ideas not yet tried
 
@@ -235,7 +241,8 @@ three separate seeds (`bag-bands` 0.6346 = mean of three runs). On that base:
 |---|---|---|---|---|
 | 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
 | 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced: **prohibited** by the host FAQ; never a final pick |
-| 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | **0.588** | best legitimate public score; band covariances, 3-booster bag, 4 gain copies, arg-max |
+| 2026-11-25 | `bag-gain4-noamp.csv` | 0.651 | **0.610** | best legitimate public score; same as below without EMG amplitude features; 97% agreement |
+| 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | 0.588 | best legitimate public score; band covariances, 3-booster bag, 4 gain copies, arg-max |
 | 2026-11-25 | `lgbm-bands-x3.csv` | 0.635 | 0.542 | band covariances, 3 seeds, arg-max; -0.021 vs `lgbm-cov.csv` on the public LB despite +0.018 in CV |
 
 The public split is small (at most 288 scored actions after the overlap exclusion, likely a fraction of

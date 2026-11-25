@@ -56,6 +56,15 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `lgbm-cov` | all + log-covariance | c5 | 0.5 | 0.6169 | 0.717 | | vs c5: +0.029, CI [-0.007, +0.060] (arg-max); balanced +0.038, CI [+0.013, +0.065], 6/28 lose; **current best**, pinch F1 0.18 -> 0.35 |
 | `lgbm-cov2` | all + log-covariance high and low band | c5 | 0.5 | 0.6046 | 0.715 | | low band adds nothing |
 | `lgbm-cov-s1` | as `lgbm-cov`, seed 1 | c5 | 0.5 | 0.6192 | 0.722 | | seed noise about 0.003 |
+| `lgbm-bands` | lgbm-cov + sub-band (10-30, 30-45, 70-112 Hz) and half-window covariances | c5 | 0.5 | 0.6267 | | | vs `lgbm-cov` +0.010, CI [-0.017, +0.036]; seeds 1, 2: 0.6095, 0.6324 |
+| `lgbm-cov` seeds 1, 2 | as `lgbm-cov` | c5 | 0.5 | 0.6192, 0.6321 | | | seed spread about ±0.01 |
+| `lgbm-bands-x3` | mean of `lgbm-bands` seeds 0-2 | c5 | 0.5 | **0.6346** | 0.719 | | vs `lgbm-cov-x3` (0.6164): +0.018, CI [-0.011, +0.045]; **candidate** |
+| `cov-bands-x6` | mean of both, 3 seeds each | c5 | 0.5 | 0.6353 | 0.724 | | vs single `lgbm-cov`: +0.019, CI [-0.001, +0.039] |
+| `lgbm-nomains` | lgbm-cov, 45-70 Hz left out of spectra | c5 | 0.5 | 0.6088 | | | no gain in CV |
+| `lgbm-eigen` | lgbm-cov + covariance eigenvalue shares | c5 | 0.5 | 0.6146 | | | no gain |
+| `lgbm-full` | bands + eigen + mains-free | c5 | 0.5 | 0.6269 | | | same as bands |
+| `et-cov` | ExtraTrees, lgbm-cov features | c5 | 0.5 | 0.5484 | | | blend with lgbm-cov 0.6071 (1:1), 0.6134 (2:1): no gain |
+| `lr-cov` | logistic regression, lgbm-cov features | c5 | 0.5 | 0.4968 | | | blend 0.6048: no gain |
 | `cnn-shift1-c7` | CNN + channel rotation | 0.2-0.8 x7 | 0.5 | 0.4904 | 0.520 | | +0.008 over `cnn-c7`; still far below LightGBM |
 | `cnn-c7` | CNN | 0.2-0.8 x7 | 0.5 | 0.4823 | 0.515 | | blend with `lgbm-cov` 3:1: 0.6231 (+0.006), not kept |
 
@@ -176,6 +185,12 @@ half covariances; spectral shares without 45-70 Hz; covariance eigenvalue shares
 logistic regression for an ensemble. Not taken: test-time adaptation (Tent, BN re-estimation,
 pseudo-labels, per-file z-scoring; they fail the live check), class multipliers fitted to the
 protocol mix (a prior), bands above 100 Hz (our rate is ~225 rows/s).
+
+Outcome: only the sub-band and half-window covariances help, +0.010 for one seed and +0.018 averaged over
+three; the interval still touches zero, so the gain is likely but not proven. Mains-free spectra,
+eigenvalue shares and model diversity (ExtraTrees, logistic regression) did not help. Seed noise of a
+single LightGBM run is about ±0.01, so single-seed comparisons below 0.02 are not decisive; compare
+seed-averaged runs from now on.
 
 ## 6. Ideas not yet tried
 

@@ -33,3 +33,10 @@
 - [x] 7.1 Per-session self-training: -0.04 to -0.07 vs balancing (MEASURED, `scripts/experiments/self_training.py`); rejected
 - [x] 7.2 Gap analysis: within-session ceiling 0.692; test_3 holds training session 23 verbatim (60 actions) — a leak, not used (MEASURED, DESIGN 5.8)
 - [ ] 7.3 Owner: report the test_3 overlap privately to the host? Drop session 23 from training?
+
+## 8. Ideas from public notebooks (2026-11-25)
+
+- [x] 8.1 Notebook review recorded (DESIGN 5.10)
+- [x] 8.2 Sub-band + half-window covariances: 3-seed mean 0.6346 vs 0.6164, +0.018 CI [-0.011, +0.045] (MEASURED, `lgbm-bands-x3`)
+- [x] 8.3 Mains-free spectra 0.6088, eigen shares 0.6146, ExtraTrees 0.5484, logistic 0.4968, blends no gain (MEASURED); rejected
+- [ ] 8.4 Owner: submit `submissions/lgbm-bands-x3.csv` (arg-max) to check the gain on the public LB?

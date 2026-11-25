@@ -39,4 +39,4 @@
 - [x] 8.1 Notebook review recorded (DESIGN 5.10)
 - [x] 8.2 Sub-band + half-window covariances: 3-seed mean 0.6346 vs 0.6164, +0.018 CI [-0.011, +0.045] (MEASURED, `lgbm-bands-x3`)
 - [x] 8.3 Mains-free spectra 0.6088, eigen shares 0.6146, ExtraTrees 0.5484, logistic 0.4968, blends no gain (MEASURED); rejected
-- [ ] 8.4 Owner: submit `submissions/lgbm-bands-x3.csv` (arg-max) to check the gain on the public LB?
+- [x] 8.4 Submitted 2026-11-25 (owner): public LB 0.542 vs 0.563 for `lgbm-cov` (MEASURED); within public-split noise

@@ -206,3 +206,8 @@ seed-averaged runs from now on.
 |---|---|---|---|---|
 | 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
 | 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced: **prohibited** by the host FAQ; never a final pick |
+| 2026-11-25 | `lgbm-bands-x3.csv` | 0.635 | 0.542 | band covariances, 3 seeds, arg-max; -0.021 vs `lgbm-cov.csv` on the public LB despite +0.018 in CV |
+
+The public split is small (at most 288 scored actions after the overlap exclusion, likely a fraction of
+them): a 0.02 swing is a few windows. CV (1,679 windows, 28 sessions) stays the evidence; neither result
+is decisive.

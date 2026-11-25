@@ -52,4 +52,4 @@
 
 - [x] 10.1 Channel-rotation copies: 0.6303 (-0.016), rejected (MEASURED, `bag-gain4-rot`)
 - [x] 10.2 Activity-shape features for pinch: 0.6416 (-0.005), rejected (MEASURED, `bag-gain4-shape`)
-- [ ] 10.3 Bigger bag (5 boosters, 6 gain copies). Verify: `python -m aura compare --base bag-bands-gain4 --new bag5-gain6`
+- [x] 10.3 Bigger bag (5 boosters, 6 gain copies): 0.6447 (-0.001), no gain (MEASURED, `bag5-gain6`)

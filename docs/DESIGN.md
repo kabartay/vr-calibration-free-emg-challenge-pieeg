@@ -69,6 +69,7 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | **`bag-bands-gain4`** | bag-bands + 4 gain copies (sd 0.3) | c5 | 0.5 | **0.6461** | | | **adopted**: vs `lgbm-cov-x3` +0.030, CI [+0.0004, +0.058], 7/28 lose |
 | `bag-gain4-rot` | bag-bands-gain4 + EMG channels rotated by -1 and +1 | c5 | 0.5 | 0.6303 | | | -0.016: rejected; the band sits consistently |
 | `bag-gain4-shape` | bag-bands-gain4 + activity-shape features (|x|/RMS percentiles, envelope attack/decay, quarter ZC) | c5 | 0.5 | 0.6416 | | | -0.005, CI [-0.016, +0.007]; pinch 0.37 -> 0.33; rejected |
+| `bag5-gain6` | bag-bands-gain4 with 5 boosters and 6 gain copies | c5 | 0.5 | 0.6447 | | | -0.001, CI [-0.010, +0.006]: saturated |
 | `bag-bands-gain-c7` | gain + 7 crops | c7 | 0.5 | 0.6390 | | | does not stack |
 | `cnn-v2-c7` | CNN + notebook augmentation set (time warp, channel dropout, noise, gain 0.35, shift 1) + subject-adversarial head, 60 epochs | c7 | 0.5 | 0.5034 | | | +0.013 over `cnn-shift1-c7`; 3:1 blend with `bag-bands-c7` 0.6509 |
 | `lgbm-nomains` | lgbm-cov, 45-70 Hz left out of spectra | c5 | 0.5 | 0.6088 | | | no gain in CV |
@@ -216,6 +217,9 @@ three separate seeds (`bag-bands` 0.6346 = mean of three runs). On that base:
 - Stronger tree regularisation does not help.
 - The CNN with the public notebooks' augmentation and a subject-adversarial head rises only to 0.503;
   the recipe does not close the gap to LightGBM here.
+- Later the same day: channel-rotation copies (0.630), activity-shape features for pinch (0.642) and a
+  bigger bag with more copies (0.645) all failed to beat `bag-bands-gain4` (0.646). The model looks
+  saturated on these 28 sessions; pinch (F1 ~0.37) remains the weak class.
 
 ## 6. Ideas not yet tried
 

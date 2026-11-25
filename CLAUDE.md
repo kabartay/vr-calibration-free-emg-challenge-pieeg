@@ -17,12 +17,14 @@ Personal Kaggle entry (not Finkele work). Repository, docs and chat are in Engli
 - Test windows are 1.4 s cut from the CENTRE of each guided segment (DESIGN 2026-11-24): evaluate on
   `--eval-position 0.5`.
 - Never use as inputs: session/file numbers, `label*`, `optical_*`, `handedness`, finger-curl columns,
-  `roll`/`pitch`/`yaw`. Whole-recording statistics (per-file normalisation) are allowed but must be
-  disclosed and would fail the live check; never adopt them without the owner's yes.
-- Final picks (owner, 2026-11-25): one arg-max (calibration-free) file and one per-file balanced file. The
-  balanced one must be disclosed in the winner write-up.
-- LEAK: test_3 contains training session 23 verbatim (DESIGN 5.8). Never look up or use those labels; any
-  matching code stays out of the pipeline.
+  `roll`/`pitch`/`yaw`. Per-file normalisation is allowed with disclosure but fails the live check;
+  never adopt it without the owner's yes.
+- Host rulings (COMPETITION.md, read the forum before deciding anything): NO class counts, proportions,
+  rebalancing or priors (so `--decision balanced` is analysis-only; the CLI refuses it for submissions);
+  no v1 data; no window length / sample count cues; per-file normalisation allowed with disclosure.
+  The live check classifies each 1.4 s window independently: optimise the arg-max `cv_macro_f1`.
+- test_3 contains training session 23 verbatim; the host excludes those 60 actions from scoring. Never use
+  or even identify the overlap.
 - External data or pretrained models must be disclosed in a public discussion before the entry deadline.
 - Competition data: competition use only. Never commit it or upload it anywhere.
 

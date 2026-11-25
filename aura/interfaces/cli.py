@@ -36,7 +36,7 @@ from aura.adapters.run_store import OutOfFold, RunStore, git_sha
 from aura.adapters.sessions import ParquetSessions, convert_xlsx
 from aura.adapters.submission_csv import CsvSubmission
 from aura.application.crossval import cross_validate, fit_and_predict, write_submission
-from aura.domain.decision import DECISIONS
+from aura.domain.decision import DECISIONS, SUBMIT_DECISIONS
 from aura.domain.errors import AuraError, ConfigError, RunError
 from aura.domain.labels import decode
 from aura.domain.metric import macro_f1, paired_bootstrap
@@ -224,7 +224,9 @@ class SubmitCommand(_ModelCommand):
 
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         super().add_arguments(parser)
-        parser.add_argument("--decision", choices=sorted(DECISIONS), default="argmax")
+        parser.add_argument(
+            "--decision", choices=sorted(SUBMIT_DECISIONS), default="argmax", help="allowed decision rule"
+        )
 
     def run(self, args: argparse.Namespace) -> None:
         source = self.workspace.source()
@@ -235,7 +237,7 @@ class SubmitCommand(_ModelCommand):
         store = self.workspace.run(name)
         store.save_test(probs)
         path = self.workspace.submission(name, args.decision)
-        gestures = write_submission(CsvSubmission(path), test, DECISIONS[args.decision](probs, test.groups))
+        gestures = write_submission(CsvSubmission(path), test, SUBMIT_DECISIONS[args.decision](probs, test.groups))
         store.update_meta(
             model=args.model,
             seed=args.seed,
@@ -258,7 +260,9 @@ class BlendCommand(Command):
         parser.add_argument("--runs", required=True, help="comma-separated run names")
         parser.add_argument("--weights", help="comma-separated weights (default: equal)")
         parser.add_argument("--out", help="save the blend as a run and, if every run has test.npy, a submission")
-        parser.add_argument("--decision", choices=sorted(DECISIONS), default="argmax")
+        parser.add_argument(
+            "--decision", choices=sorted(SUBMIT_DECISIONS), default="argmax", help="allowed decision rule"
+        )
 
     def run(self, args: argparse.Namespace) -> None:
         names = [n for n in args.runs.split(",") if n]
@@ -291,7 +295,9 @@ class BlendCommand(Command):
             out.save_test(test_probs)
             test = self.workspace.source().test()
             path = self.workspace.submission(args.out, args.decision)
-            gestures = write_submission(CsvSubmission(path), test, DECISIONS[args.decision](test_probs, test.groups))
+            gestures = write_submission(
+                CsvSubmission(path), test, SUBMIT_DECISIONS[args.decision](test_probs, test.groups)
+            )
             meta |= {"decision": args.decision, "submission": str(path), "test_counts": _counts(gestures)}
             print(f"wrote {path}; predicted counts {_counts(gestures)}")
         out.update_meta(**meta)

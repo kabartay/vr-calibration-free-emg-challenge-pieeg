@@ -30,7 +30,8 @@ will check the top models live on the device with new users, which favours a cal
 | 2026-11-24 | torch and LightGBM never in one process | Segfault on import of both (OpenMP runtimes) | presets import adapters lazily; `tests/test_architecture.py` |
 | 2026-11-24 | Adoption: paired bootstrap over sessions, CI > 0 and more sessions gaining than losing | 6 windows per gesture per session: one flipped window moves a session's macro F1 by ~0.05. The first rule (at most 7 of 28 losing) rejected `lgbm-c5` despite CI [+0.011, +0.072]; relaxed the same day | `aura/domain/metric.py` |
 | 2026-11-24 | Training crops at 0.3, 0.4, 0.5, 0.6, 0.7 by default | Measured best of four crop plans; matches the centre-cut test | results `lgbm-c5` |
-| 2026-11-25 | Final picks: one calibration-free (arg-max) file and one per-file balanced file | Owner's decision: the balanced file is worth ~+0.10 but must be disclosed and cannot run live; picking one of each hedges ranking against the live check | DESIGN 5.6 |
+| 2026-11-25 | ~~Final picks: one arg-max file and one balanced file~~ **withdrawn the same day** | The host FAQ (2026-11-13) forbids rebalancing to the protocol's class counts; the balanced file may not be a final pick | DESIGN 5.9 |
+| 2026-11-25 | Submissions use the arg-max decision only; the CLI refuses `balanced` for submission files | Host FAQ: no class counts, proportions, rebalancing or priors | `SUBMIT_DECISIONS` in `aura/domain/decision.py` |
 | 2026-11-25 | The test_3 / session 23 overlap is never used | Rules section 6 (no hidden labels, report leakage privately) | DESIGN 5.8 |
 | 2026-11-24 | Per-session feature standardisation dropped | No gain (0.5803 vs 0.5876) and would need disclosure | `lgbm-groupz` |
 | 2026-11-24 | Default decision is the per-window arg-max; per-file balancing is a separate, named arm | Balancing uses the whole test file (rules section 9: must be disclosed; impossible live). Owner decides before any submission uses it | `aura/domain/decision.py` |
@@ -139,6 +140,21 @@ reported privately to the host. We do not use the match: no label lookup, no mat
 pipeline. The submissions come from models trained on all 28 sessions as the rules intend. The owner
 decides whether to report it (recommended) and whether to drop session 23 from training.
 
+### 5.9 Host rulings change the target (2026-11-25)
+
+The competition discussion (host posts of 2026-10-29, 11-04, 11-13; COMPETITION.md) settles three things:
+
+1. The test_3 overlap was reported by another participant on 2026-11-03 and the 60 actions are excluded
+   from scoring. Nothing to report; never use the overlap.
+2. **Rebalancing to the protocol's class counts is forbidden.** Our `balanced` file (LB 0.716) is out;
+   only arg-max submissions count. Our legitimate public score is 0.563 (CV 0.617).
+3. The live check classifies each window independently, without calibration. Per-file normalisation is
+   allowed with disclosure but would not hold live. The leaderboard top (0.95-1.00) relies on v1 and the
+   overlap; the host says such entries will be disqualified.
+
+So the target is the calibration-free arg-max model, measured by `cv_macro_f1`. Public notebooks were read
+for ideas the same day (section 5.10).
+
 ## 6. Ideas not yet tried
 
 - Per-window channel normalisation in the CNN, more crops, smaller network, seed averaging.
@@ -152,4 +168,4 @@ decides whether to report it (recommended) and whether to drop session 23 from t
 | Date | File | CV | Public LB | Note |
 |---|---|---|---|---|
 | 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
-| 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced (transductive, disclose if final) |
+| 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced: **prohibited** by the host FAQ; never a final pick |

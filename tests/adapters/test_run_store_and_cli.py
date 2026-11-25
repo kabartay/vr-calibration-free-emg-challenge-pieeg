@@ -77,3 +77,8 @@ def test_cli_compare_and_blend_succeed(tmp_path, capsys):
     assert main(["blend", "--runs", "a,b", "--out", "ab"], workspace) == 0
     assert RunStore(workspace.runs / "ab").has_oof()
     assert "blend:" in capsys.readouterr().out
+
+
+def test_cli_refuses_prohibited_balanced_decision_for_submissions(tmp_path):
+    with pytest.raises(SystemExit):
+        main(["submit", "--model", "lgbm", "--decision", "balanced"], Workspace(runs=tmp_path))

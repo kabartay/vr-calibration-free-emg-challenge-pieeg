@@ -47,6 +47,31 @@ The entry and team-merger deadlines are not listed by the CLI; check the Timelin
   would affect live operation". Per-test-file normalisation is therefore allowed but must be disclosed,
   and it would not survive the live check on the device. See DESIGN, decision on transductive arms.
 
+## Host rulings in the discussion forum (binding; fetched 2026-11-25 into `refs/discussion/`)
+
+From the PiEEG posts of 2026-10-29 (v2 release), 2026-11-04 (test_3 fix) and 2026-11-13 (FAQ):
+
+- **Dataset v2 only.** v1 test data is forbidden in any form, including mapping v2 actions back to v1.
+- **test_3 / train_23 overlap**: the 60 overlapping actions are excluded from scoring. Do not use the
+  overlap, not even to identify those rows; treat test_3 as one file. (Reported by another participant
+  on 2026-11-03.)
+- **Not allowed**: using the protocol's class counts or proportions (forcing 6 repetitions per gesture,
+  equal-count assignment, **rebalancing, priors**); window length, sample count or other recording
+  artefacts as gesture cues; the overlap; v1.
+- **Allowed, disclose in the write-up**: EMG and IMU features of the v2 columns; per-file statistics of
+  test inputs (per-file normalisation); public external data and pretrained models listed in Discussion
+  before the deadline.
+- **Final validation**: prize-eligible teams share code that reproduces the submission from train and v2
+  test only; top models are tested live on the device with new users; "each 1.4 s window is classified
+  independently, with no warm-up or calibration". Models relying on leaks or shortcuts may be
+  disqualified. Ranking and prizes come from the private leaderboard, subject to verification.
+- **Prizes** (FAQ): 1st USD 1,000; 2nd and 3rd certificates.
+- The host account's direct messages are off; participants report privately by other channels or in
+  topic comments.
+
+Consequence for us: the `balanced` decision (Sinkhorn to the protocol mix) is a prohibited prior. It
+stays in the code for analysis only and the CLI refuses it for submission files.
+
 ## Prize and licence
 
 - Prize: 1,000 (currency not stated) for 1st and certificates for 2nd and 3rd on the Prizes page; the

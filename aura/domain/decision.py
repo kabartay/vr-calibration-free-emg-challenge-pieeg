@@ -3,17 +3,18 @@
 Two rules, both with the signature of :class:`DecisionRule`:
 
 - ``argmax``: the calibration-free decision. Each window on its own, as on the live device.
-- ``balanced``: transductive. Within one recording (a test file, a validation session) it rescales the
-  probabilities so that the class shares match the protocol's mix (30 long rests and 6 of each gesture
-  per session; DATA.md) by Sinkhorn iterations, then takes the arg-max. It uses every window of the
-  recording at once, which is "batch processing" in the sense of rules section 9: allowed, but it must be
-  disclosed and it cannot run live. Measured +0.10 in CV and on the public leaderboard (DESIGN 5.2, 5.6).
+- ``balanced``: ANALYSIS ONLY, PROHIBITED IN SUBMISSIONS. Within one recording it rescales the
+  probabilities to the protocol's class mix (30 long rests and 6 of each gesture per session) by
+  Sinkhorn iterations. The host's FAQ of 2026-11-13 forbids using the protocol's class counts or
+  proportions ("rebalancing, priors"), so the CLI refuses it for submission files (``SUBMIT_DECISIONS``).
+  Measured +0.10 in CV and on the public leaderboard (DESIGN 5.2, 5.6, 5.9).
 
 Contents:
     PROTOCOL_PRIOR, TEMPERATURE: The protocol's class shares and the sharpening temperature.
     DecisionRule: The protocol every rule satisfies.
     argmax, sinkhorn, balanced: The rules and the balancing step.
-    DECISIONS: Rules by name (the CLI's ``--decision`` choices).
+    DECISIONS: Rules by name, for analysis.
+    SUBMIT_DECISIONS: The rules a submission may use (arg-max only).
 """
 
 from __future__ import annotations
@@ -90,4 +91,7 @@ def balanced(
 
 
 DECISIONS: Final[dict[str, DecisionRule]] = {"argmax": argmax, "balanced": balanced}
-"""Decision rules by name."""
+"""Decision rules by name (``cv`` reports both; ``compare`` accepts both for analysis)."""
+
+SUBMIT_DECISIONS: Final[dict[str, DecisionRule]] = {"argmax": argmax}
+"""Rules allowed in a submission file (host FAQ 2026-11-13: no class priors or rebalancing)."""

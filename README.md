@@ -4,7 +4,7 @@
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![LightGBM 4.7](https://img.shields.io/badge/LightGBM-4.7-blue.svg)
 ![PyTorch 2.15](https://img.shields.io/badge/PyTorch-2.15-blue.svg)
-![Tests](https://img.shields.io/badge/tests-46%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-47%20passing-brightgreen.svg)
 
 A personal entry to the Kaggle competition
 [Aura: Calibration-Free EMG Challenge](https://www.kaggle.com/competitions/vr-calibration-free-emg-challenge-pieeg),
@@ -47,9 +47,8 @@ sponsored by PiEEG.
   │
   └─► resampled raw window ─► residual 1-D CNN                         (weaker)
   ▼
-class probabilities
-  ├─► arg-max per window ─────────────────────► calibration-free submission
-  └─► balanced within each test file ─────────► transductive submission (must be disclosed)
+class probabilities ─► arg-max per window ─► submission
+                        (each window on its own, as in the host's live check on the device)
 ```
 
 Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DATA.md)):
@@ -68,12 +67,13 @@ Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DA
 | LightGBM, crops at 0 / 0.5 / 1 | 0.547 | |
 | LightGBM, centre-heavy crops | 0.588 | |
 | **+ log-covariance features (`lgbm-cov`)** | **0.617** | **0.563** |
-| `lgbm-cov`, balanced within each test file | 0.717 | 0.716 |
+| `lgbm-cov`, rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 |
 | 1-D CNN | 0.482 | |
 
 - **CV tracks the leaderboard**: both submissions scored within 0.06 of CV.
-- **The leaderboard top is far ahead** (1st 1.000, 10th 0.925, median 0.697, 2026-11-25). Closing that
-  gap is the open problem.
+- **The leaderboard top is not comparable.** Scores of 0.95-1.00 come from v1 test data and a
+  train/test overlap; the host says such entries will be disqualified, and rebalancing to the
+  protocol's class counts is forbidden ([docs/COMPETITION.md](docs/COMPETITION.md#host-rulings-in-the-discussion-forum-binding-fetched-2026-11-25-into-refsdiscussion)).
 - **Tried and dropped**: per-session feature z-scoring (0.580), low-band covariance (0.605), CNN in a
   blend (+0.006), per-session self-training (−0.04 to −0.07).
 - **Full log**: every run, failures included, is in [docs/DESIGN.md](docs/DESIGN.md#4-results).
@@ -109,7 +109,7 @@ Run each as `.venv/bin/python -m aura <command>`. Common options:
 |---|---|---|
 | `--train-positions` | Where training crops are cut, as fractions of a segment's slack | `0.3,0.4,0.5,0.6,0.7` |
 | `--eval-position` | Where the evaluation crop is cut | `0.5` |
-| `--decision` | `argmax` (calibration-free) or `balanced` (transductive) | `argmax` |
+| `--decision` | `argmax`; `balanced` is analysis-only (`cv`, `compare`) and refused for submissions | `argmax` |
 | `--folds` | Run only these folds, for a quick look | all 7 |
 | `--seed` | Model seed | `0` |
 
@@ -132,9 +132,9 @@ Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/mode
 - **Evaluation windows.** One centre crop per test-like segment: 1,679 windows (839 rest, 168 per gesture).
 - **Adoption rule.** Paired bootstrap over sessions: the 95% interval of the gain must lie above zero,
   and more sessions must gain than lose.
-- **Transductive arms.** `--decision balanced` and `lgbm-groupz` use whole test files. The rules allow
-  this only with disclosure, and it cannot run live on the device, so these arms are labelled and are
-  never the default.
+- **Host rulings.** Rebalancing to the protocol's class counts is forbidden, so `balanced` is
+  analysis-only and the CLI refuses it for submissions. Per-file normalisation (`lgbm-groupz`) is allowed
+  with disclosure but cannot run in the host's live check, where each window is classified on its own.
 
 ## Engineering
 
@@ -147,7 +147,7 @@ Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/mode
   Submissions are validated and written atomically.
 - **Reproducible runs.** Each run records its settings, scores and git commit in `runs/<run>/meta.json`.
   The folds never change.
-- **Checks.** 46 tests (`pytest`) and `ruff` run before every commit.
+- **Checks.** 47 tests (`pytest`) and `ruff` run before every commit.
 
 ## Repository layout
 

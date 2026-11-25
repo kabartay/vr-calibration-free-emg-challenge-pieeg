@@ -17,8 +17,18 @@
 
 - [ ] 4.1 Blend of the best LightGBM and CNN. Verify: `python -m aura blend --runs ... --out ...`
 - [ ] 4.2 Transductive arms measured: balanced decision, `lgbm-groupz`; owner decides. Verify: DESIGN section 5
-- [ ] 4.3 Submission files written for the owner's pick. Verify: `submissions/*.csv`, 348 rows
+- [x] 4.3 Submission files written and submitted 2026-11-25: arg-max LB 0.563, balanced LB 0.716 (MEASURED). Verify: `kaggle competitions submissions`
 
 ## 5. Docs
 
 - [ ] 5.1 docs/DESIGN.md results table and findings; README status
+
+## 6. Code quality (owner request 2026-11-25)
+
+- [x] 6.1 Typed error hierarchy (`aura/domain/errors.py`), no `assert` in library code, CLI exit status 2 on reported errors. Verify: `pytest tests/domain/test_errors.py tests/adapters/test_run_store_and_cli.py` (passed)
+- [x] 6.2 Validated `Window`/`WindowSet`, weak-key `FeatureCache`, `OutOfFold` record, command classes, abstract `Preset`. Verify: fold 0 of `lgbm-cov` reproduces 0.5368 after the refactor (MEASURED)
+
+## 7. Leaderboard gap
+
+- [x] 7.1 Per-session self-training: -0.04 to -0.07 vs balancing (MEASURED, `scripts/experiments/self_training.py`); rejected
+- [ ] 7.2 Next idea for the gap to the top (0.9+): to be proposed with evidence

@@ -1,73 +1,111 @@
 """Named model presets: the only place where configurations are wired to classifiers.
 
-Every preset is a factory; :func:`aura.application.crossval.cross_validate` builds a fresh model per fold.
-Add a preset here, never a flag in the adapters, so every run in docs/DESIGN.md maps to one name.
+Every run in docs/DESIGN.md maps to one preset name. Add a preset here, never a flag in the adapters.
 
-Adapters are imported inside the factories: torch and LightGBM ship different OpenMP runtimes and the
-process segfaults when both are loaded (measured 2026-11-24), so one process loads only one of them.
+Adapters are imported inside :meth:`Preset.build`: torch and LightGBM ship different OpenMP runtimes and
+the process segfaults when both are loaded (measured 2026-11-24), so a process loads only the one it uses.
+
+Contents:
+    Preset: Base class of a named configuration.
+    LgbmPreset, CnnPreset: The two model families.
+    PRESETS: Every preset by name.
+    factory: A :data:`aura.application.ports.ClassifierFactory` for a preset and seed.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from typing import Any
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field, replace
+from typing import Any, Final
 
 from aura.application.ports import Classifier, ClassifierFactory
+from aura.domain.errors import ConfigError
 from aura.domain.features import FeatureConfig
 
 
 @dataclass(frozen=True)
-class LgbmPreset:
-    """LightGBM preset: keyword arguments of :class:`aura.adapters.lgbm.LgbmConfig`."""
+class Preset(ABC):
+    """A named configuration of one model family.
+
+    Attributes:
+        options: Keyword arguments of the family's config dataclass.
+        description: One line for the docs.
+    """
 
     options: dict[str, Any] = field(default_factory=dict)
+    description: str = ""
+
+    @abstractmethod
+    def build(self, name: str, seed: int) -> Classifier:
+        """Instantiate an unfitted classifier.
+
+        Raises:
+            ConfigError: If an option is not a field of the family's config.
+        """
+
+
+@dataclass(frozen=True)
+class LgbmPreset(Preset):
+    """LightGBM preset: ``options`` are fields of :class:`aura.adapters.lgbm.LgbmConfig`."""
 
     def build(self, name: str, seed: int) -> Classifier:
-        """Instantiate the classifier."""
+        """Instantiate the classifier with ``seed`` in the booster parameters."""
         from aura.adapters.lgbm import LgbmClassifier, LgbmConfig
 
-        config = LgbmConfig(**self.options)
+        try:
+            config = LgbmConfig(**self.options)
+        except TypeError as error:
+            raise ConfigError(f"preset {name}: {error}") from error
         config.params = {**config.params, "seed": seed}
         return LgbmClassifier(config, name)
 
 
 @dataclass(frozen=True)
-class CnnPreset:
-    """CNN preset: keyword arguments of :class:`aura.adapters.cnn.CnnConfig`."""
-
-    options: dict[str, Any] = field(default_factory=dict)
+class CnnPreset(Preset):
+    """CNN preset: ``options`` are fields of :class:`aura.adapters.cnn.CnnConfig`."""
 
     def build(self, name: str, seed: int) -> Classifier:
-        """Instantiate the classifier."""
+        """Instantiate the classifier with ``seed``."""
         from aura.adapters.cnn import CnnClassifier, CnnConfig
 
-        return CnnClassifier(CnnConfig(**{**self.options, "seed": seed}), name)
+        try:
+            config = replace(CnnConfig(**self.options), seed=seed)
+        except TypeError as error:
+            raise ConfigError(f"preset {name}: {error}") from error
+        return CnnClassifier(config, name)
 
 
-_NO_AMPLITUDE = FeatureConfig(emg_amplitude=False)
-_EMG_ONLY = FeatureConfig(imu=False)
-_IMU_ONLY = FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False)
-
-PRESETS: dict[str, LgbmPreset | CnnPreset] = {
-    # LightGBM on hand-crafted features
-    "lgbm": LgbmPreset(),
-    "lgbm-noamp": LgbmPreset({"features": _NO_AMPLITUDE}),
-    "lgbm-emg": LgbmPreset({"features": _EMG_ONLY}),
-    "lgbm-imu": LgbmPreset({"features": _IMU_ONLY}),
-    # whole-recording standardisation (needs disclosure; see docs/DESIGN.md before adopting)
-    "lgbm-groupz": LgbmPreset({"group_standardise": True}),
-    "lgbm-cov": LgbmPreset({"features": FeatureConfig(emg_cov=True)}),
-    "lgbm-cov2": LgbmPreset({"features": FeatureConfig(emg_cov=True, emg_cov_low=True)}),
-    # 1-D CNN on the raw window
-    "cnn": CnnPreset(),
-    "cnn-shift1": CnnPreset({"channel_shift": 1}),
-    "cnn-emg": CnnPreset({"use_imu": False}),
+PRESETS: Final[dict[str, Preset]] = {
+    "lgbm": LgbmPreset(description="all default feature groups"),
+    "lgbm-cov": LgbmPreset(
+        {"features": FeatureConfig(emg_cov=True)}, "defaults + log-covariance of the EMG (current best)"
+    ),
+    "lgbm-cov2": LgbmPreset(
+        {"features": FeatureConfig(emg_cov=True, emg_cov_low=True)}, "defaults + covariance of high and low band"
+    ),
+    "lgbm-noamp": LgbmPreset({"features": FeatureConfig(emg_amplitude=False)}, "without EMG amplitude features"),
+    "lgbm-emg": LgbmPreset({"features": FeatureConfig(imu=False)}, "EMG groups only"),
+    "lgbm-imu": LgbmPreset(
+        {"features": FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False)}, "IMU only"
+    ),
+    "lgbm-groupz": LgbmPreset({"group_standardise": True}, "per-recording z-scored features (transductive)"),
+    "cnn": CnnPreset(description="residual 1-D CNN, EMG + IMU"),
+    "cnn-shift1": CnnPreset({"channel_shift": 1}, "CNN with random rotation of the EMG channels by one"),
+    "cnn-emg": CnnPreset({"use_imu": False}, "CNN on EMG only"),
 }
 
 
 def factory(name: str, seed: int = 0) -> ClassifierFactory:
-    """A factory building preset ``name`` with ``seed``."""
+    """A factory that builds preset ``name`` with ``seed``.
+
+    Raises:
+        ConfigError: If ``name`` is not a preset.
+    """
+    if name not in PRESETS:
+        raise ConfigError(f"unknown preset {name!r}; choose from {sorted(PRESETS)}")
     preset = PRESETS[name]
-    build: Callable[[], Classifier] = lambda: preset.build(name, seed)  # noqa: E731
+
+    def build() -> Classifier:
+        return preset.build(name, seed)
+
     return build

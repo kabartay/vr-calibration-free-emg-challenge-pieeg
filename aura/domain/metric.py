@@ -1,4 +1,10 @@
-"""The competition metric (macro F1 over the six gestures) and the paired bootstrap used to adopt changes."""
+"""The competition metric and the paired bootstrap used to adopt changes.
+
+Contents:
+    confusion, per_class_f1, macro_f1: Macro F1 over the six gestures (the Evaluation page).
+    PairedComparison, paired_bootstrap: Candidate-minus-baseline gain, resampled over sessions, and
+        the adoption rule.
+"""
 
 from __future__ import annotations
 
@@ -6,17 +12,31 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aura.domain.labels import GESTURES
+from aura.domain.errors import DataError
+from aura.domain.labels import N_CLASSES
 
 
-def confusion(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = len(GESTURES)) -> np.ndarray:
-    """Confusion counts, rows = truth, columns = prediction."""
+def _check_pair(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int) -> None:
+    if y_true.shape != y_pred.shape or y_true.ndim != 1:
+        raise DataError(f"y_true and y_pred must be 1-D of equal length; got {y_true.shape}, {y_pred.shape}")
+    for name, y in (("y_true", y_true), ("y_pred", y_pred)):
+        if y.size and (y.min() < 0 or y.max() >= n_classes):
+            raise DataError(f"{name} codes must lie in [0, {n_classes})")
+
+
+def confusion(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = N_CLASSES) -> np.ndarray:
+    """Confusion counts, rows = truth, columns = prediction.
+
+    Raises:
+        DataError: If the vectors differ in shape or hold codes outside ``range(n_classes)``.
+    """
+    _check_pair(y_true, y_pred, n_classes)
     m = np.zeros((n_classes, n_classes), dtype=np.int64)
     np.add.at(m, (y_true, y_pred), 1)
     return m
 
 
-def per_class_f1(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = len(GESTURES)) -> np.ndarray:
+def per_class_f1(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = N_CLASSES) -> np.ndarray:
     """F1 of each class; a class absent from both truth and prediction scores 0, as in scikit-learn."""
     m = confusion(y_true, y_pred, n_classes)
     tp = np.diag(m).astype(float)
@@ -24,7 +44,7 @@ def per_class_f1(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = len(GE
     return np.divide(2 * tp, denom, out=np.zeros(n_classes), where=denom > 0)
 
 
-def macro_f1(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = len(GESTURES)) -> float:
+def macro_f1(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = N_CLASSES) -> float:
     """Unweighted mean of the per-class F1 scores (Evaluation page).
 
     Averages over all six classes, so a class never predicted and never present still counts as 0;
@@ -71,7 +91,25 @@ def paired_bootstrap(
 
     Groups (sessions) are resampled rather than windows, since windows of one session share a person
     and a device placement and are not independent.
+
+    Args:
+        y_true: True codes.
+        pred_base: Baseline predicted codes.
+        pred_new: Candidate predicted codes.
+        groups: Session of each window.
+        n_resamples: Bootstrap resamples.
+        seed: Resampling seed.
+
+    Returns:
+        The observed gain, its 95% interval and the gain per group.
+
+    Raises:
+        DataError: If the inputs differ in length or ``n_resamples`` is not positive.
     """
+    if not (len(y_true) == len(pred_base) == len(pred_new) == len(groups)):
+        raise DataError("paired_bootstrap needs equal-length truth, predictions and groups")
+    if n_resamples < 1:
+        raise DataError(f"n_resamples must be positive; got {n_resamples}")
     rng = np.random.default_rng(seed)
     uniq = np.unique(groups)
     members = [np.flatnonzero(groups == g) for g in uniq]

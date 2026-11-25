@@ -2,23 +2,36 @@
 
 Inputs are made amplitude-free per window: the high-passed EMG is divided by its overall RMS and the
 log RMS of each channel enters separately, so the network can learn how much to trust absolute level,
-which differs between people.
+which differs between people. Measured 0.482 macro F1 (``cnn-c7``), below LightGBM (DESIGN section 4).
+
+Never import this module in a process that also imports LightGBM (OpenMP runtimes clash; segfault).
+
+Contents:
+    CnnConfig: Network and training settings.
+    window_tensor: Network input of one window.
+    GestureNet: Residual 1-D CNN with a log-RMS branch.
+    CnnClassifier: The :class:`aura.application.ports.Classifier`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Final
 
 import numpy as np
 import torch
 from torch import nn
 
+from aura.domain.errors import ConfigError, NotFittedError
 from aura.domain.features import moving_average
-from aura.domain.labels import GESTURES
-from aura.domain.windows import Window, WindowSet, resample
+from aura.domain.labels import N_CLASSES
+from aura.domain.windows import EMG_CHANNELS, Window, WindowSet, resample
 
-_EPS = 1e-6
-_GYRO_SCALE = 100.0  # deg/s
+_EPS: Final[float] = 1e-6
+_GYRO_SCALE: Final[float] = 100.0  # deg/s; brings the gyroscope near unit scale
+_ACC_SCALE: Final[float] = 10.0  # centred accelerometer values are around 0.1 g
+_N_EMG: Final[int] = len(EMG_CHANNELS)
+_PREDICT_BATCH: Final[int] = 256
 
 
 @dataclass
@@ -56,6 +69,12 @@ class CnnConfig:
     seed: int = 0
     device: str | None = None
 
+    def __post_init__(self) -> None:
+        if self.length < 16 or self.width < 1 or self.epochs < 1 or self.batch_size < 2:
+            raise ConfigError(f"invalid CNN sizes: {self}")
+        if not 0 <= self.channel_shift < _N_EMG or not 0 <= self.gain_jitter < 1:
+            raise ConfigError(f"channel_shift must be in [0, 8) and gain_jitter in [0, 1): {self}")
+
 
 def window_tensor(window: Window, config: CnnConfig) -> tuple[np.ndarray, np.ndarray]:
     """Network input of one window.
@@ -70,12 +89,14 @@ def window_tensor(window: Window, config: CnnConfig) -> tuple[np.ndarray, np.nda
     if config.use_imu:
         imu = window.imu.copy()
         imu[:, 3:] /= _GYRO_SCALE
-        parts.append(imu * 10.0)
+        parts.append(imu * _ACC_SCALE)
     x = resample(np.concatenate(parts, axis=1), config.length).T
     return x.astype(np.float32), np.log(rms).astype(np.float32)
 
 
 class _Block(nn.Module):
+    """Two convolutions with batch norm and a (projected) residual connection."""
+
     def __init__(self, c_in: int, c_out: int, stride: int) -> None:
         super().__init__()
         self.body = nn.Sequential(
@@ -89,6 +110,7 @@ class _Block(nn.Module):
         self.act = nn.GELU()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Residual block output."""
         return self.act(self.body(x) + (x if self.skip is None else self.skip(x)))
 
 
@@ -103,10 +125,11 @@ class GestureNet(nn.Module):
             _Block(width * 2, width * 4, 2),
             _Block(width * 4, width * 4, 2),
         )
-        self.level = nn.Sequential(nn.Linear(8, 32), nn.GELU())
-        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(width * 8 + 32, len(GESTURES)))
+        self.level = nn.Sequential(nn.Linear(_N_EMG, 32), nn.GELU())
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(width * 8 + 32, N_CLASSES))
 
     def forward(self, x: torch.Tensor, level: torch.Tensor) -> torch.Tensor:
+        """Logits ``(batch, 6)`` from signals ``(batch, channels, length)`` and log-RMS ``(batch, 8)``."""
         h = self.features(x)
         pooled = torch.cat([h.mean(dim=2), h.amax(dim=2)], dim=1)
         lv = self.level(level - level.mean(dim=1, keepdim=True))
@@ -114,6 +137,7 @@ class GestureNet(nn.Module):
 
 
 def _device(name: str | None) -> torch.device:
+    """The requested device, else CUDA, else MPS, else CPU."""
     if name:
         return torch.device(name)
     if torch.cuda.is_available():
@@ -132,36 +156,45 @@ class CnnClassifier:
         self.net: GestureNet | None = None
         self.device = _device(self.config.device)
 
+    def __repr__(self) -> str:
+        return f"CnnClassifier(name={self.name!r}, device={self.device}, fitted={self.net is not None})"
+
     def _arrays(self, windows: WindowSet) -> tuple[np.ndarray, np.ndarray]:
+        """Stacked network inputs and log-RMS vectors of every window."""
         pairs = [window_tensor(w, self.config) for w in windows.windows]
         return np.stack([p[0] for p in pairs]), np.stack([p[1] for p in pairs])
 
     def _augment(self, x: torch.Tensor, level: torch.Tensor, gen: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
+        """Random per-channel gain and optional channel rotation (training only)."""
         cfg = self.config
         if cfg.gain_jitter > 0:
-            gain = 1 + cfg.gain_jitter * (2 * torch.rand(x.shape[0], 8, 1, generator=gen) - 1)
+            gain = 1 + cfg.gain_jitter * (2 * torch.rand(x.shape[0], _N_EMG, 1, generator=gen) - 1)
             x = x.clone()
-            x[:, :8] = x[:, :8] * gain.to(x.device)
+            x[:, :_N_EMG] = x[:, :_N_EMG] * gain.to(x.device)
             level = level + torch.log(gain.squeeze(2)).to(level.device)
         if cfg.channel_shift > 0:
             shift = int(torch.randint(-cfg.channel_shift, cfg.channel_shift + 1, (1,), generator=gen))
             if shift:
                 x = x.clone()
-                x[:, :8] = torch.roll(x[:, :8], shift, dims=1)
+                x[:, :_N_EMG] = torch.roll(x[:, :_N_EMG], shift, dims=1)
                 level = torch.roll(level, shift, dims=1)
         return x, level
 
     def fit(self, train: WindowSet) -> None:
-        """Train with class-balanced cross-entropy, AdamW and a cosine schedule."""
-        assert train.labels is not None
+        """Train with class-balanced cross-entropy, AdamW and a one-cycle schedule.
+
+        Raises:
+            DataError: If ``train`` is unlabelled.
+        """
+        labels = train.require_labels()
         cfg = self.config
         torch.manual_seed(cfg.seed)
         gen = torch.Generator().manual_seed(cfg.seed)
         x_np, lv_np = self._arrays(train)
         x, lv = torch.from_numpy(x_np), torch.from_numpy(lv_np)
-        y = torch.from_numpy(train.labels)
-        counts = np.bincount(train.labels, minlength=len(GESTURES)).astype(np.float32)
-        weight = torch.tensor(len(y) / (len(GESTURES) * np.maximum(counts, 1)), dtype=torch.float32)
+        y = torch.from_numpy(labels)
+        counts = np.bincount(labels, minlength=N_CLASSES).astype(np.float32)
+        weight = torch.tensor(len(y) / (N_CLASSES * np.maximum(counts, 1)), dtype=torch.float32)
         self.net = GestureNet(x.shape[1], cfg.width, cfg.dropout).to(self.device)
         opt = torch.optim.AdamW(self.net.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
         steps = cfg.epochs * int(np.ceil(len(y) / cfg.batch_size))
@@ -184,13 +217,18 @@ class CnnClassifier:
 
     @torch.no_grad()
     def predict_proba(self, windows: WindowSet) -> np.ndarray:
-        """Softmax probabilities, ``(n, 6)``."""
-        assert self.net is not None, "fit first"
+        """Softmax probabilities, ``(n, 6)``.
+
+        Raises:
+            NotFittedError: If called before :meth:`fit`.
+        """
+        if self.net is None:
+            raise NotFittedError(f"{self.name}: call fit() before predict_proba()")
         self.net.eval()
         x_np, lv_np = self._arrays(windows)
         out = []
-        for i in range(0, len(x_np), 256):
-            xb = torch.from_numpy(x_np[i : i + 256]).to(self.device)
-            lb = torch.from_numpy(lv_np[i : i + 256]).to(self.device)
+        for i in range(0, len(x_np), _PREDICT_BATCH):
+            xb = torch.from_numpy(x_np[i : i + _PREDICT_BATCH]).to(self.device)
+            lb = torch.from_numpy(lv_np[i : i + _PREDICT_BATCH]).to(self.device)
             out.append(torch.softmax(self.net(xb, lb), dim=1).cpu().numpy())
         return np.concatenate(out)

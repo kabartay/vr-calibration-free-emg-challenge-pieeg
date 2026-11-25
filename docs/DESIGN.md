@@ -111,6 +111,15 @@ separate far more easily than across people, and a test file is one or two peopl
 
 Seed check: `lgbm-cov` with seed 1 scores 0.6192 (balanced 0.7218) vs 0.6169 (0.7172) at seed 0.
 
+### 5.7 Per-session self-training fails (2026-11-25)
+
+`scripts/experiments/self_training.py`: inside each held-out session, standardise the features, take
+the balanced predictions of `lgbm-cov` as pseudo-labels, fit a cross-fitted logistic regression on the
+session alone and mix its probabilities with the cross-person model's, for 1-5 rounds. Every setting
+lost to plain balancing (0.7172): -0.039 to -0.074, all 95% intervals below zero, 18-22 of 28 sessions
+losing. The arg-max score rose slightly (to 0.643), but the balanced one fell: the pseudo-labels'
+errors are self-confirming. Not pursued in this form.
+
 ## 6. Ideas not yet tried
 
 - Per-window channel normalisation in the CNN, more crops, smaller network, seed averaging.

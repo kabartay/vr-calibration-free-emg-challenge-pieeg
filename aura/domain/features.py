@@ -14,20 +14,29 @@ The feature groups are separable so validation can ask which of them survive a n
 The EMG is high-passed by subtracting a centred moving average. The device's raw channels carry large
 slow drifts (hundreds of thousands of counts in some sessions) that the per-window centring of the test
 files does not remove.
+
+Contents:
+    FeatureConfig: Which groups to compute and the filter settings.
+    window_features, feature_matrix, feature_names: The features and their column names.
+    moving_average, log_covariance: Signal helpers shared with the CNN adapter.
+    standardise_within_groups: Per-recording z-scoring (a transductive experiment arm).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
+from typing import Final
 
 import numpy as np
 
+from aura.domain.errors import ConfigError, DataError
 from aura.domain.windows import EMG_CHANNELS, IMU_CHANNELS, Window
 
-_EPS = 1e-6
-_BANDS_HZ: tuple[tuple[float, float], ...] = ((0, 10), (10, 25), (25, 45), (45, 70), (70, 125))
-_QUARTERS = 4
+_EPS: Final[float] = 1e-6
+_BANDS_HZ: Final[tuple[tuple[float, float], ...]] = ((0, 10), (10, 25), (25, 45), (45, 70), (70, 125))
+_QUARTERS: Final[int] = 4
+_N_EMG: Final[int] = len(EMG_CHANNELS)
 
 
 @dataclass(frozen=True)
@@ -56,6 +65,16 @@ class FeatureConfig:
     highpass_rows: int = 9
     rows_per_second: float = 225.0
 
+    def __post_init__(self) -> None:
+        if not (
+            self.emg_amplitude or self.emg_pattern or self.emg_time or self.imu or self.emg_cov or self.emg_cov_low
+        ):
+            raise ConfigError("FeatureConfig enables no feature group")
+        if self.highpass_rows < 1 or self.rows_per_second <= 0:
+            raise ConfigError(
+                f"highpass_rows must be >= 1 and rows_per_second > 0; got {self.highpass_rows}, {self.rows_per_second}"
+            )
+
 
 def moving_average(x: np.ndarray, k: int) -> np.ndarray:
     """Centred moving average of ``(n, c)`` rows with edge padding, same shape as ``x``."""
@@ -69,6 +88,7 @@ def moving_average(x: np.ndarray, k: int) -> np.ndarray:
 
 
 def _hjorth(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Hjorth mobility and complexity per channel."""
     d1 = np.diff(x, axis=0)
     d2 = np.diff(d1, axis=0)
     v0, v1, v2 = x.var(axis=0) + _EPS, d1.var(axis=0) + _EPS, d2.var(axis=0) + _EPS
@@ -98,6 +118,7 @@ def _band_shares(x: np.ndarray, rate: float) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _quarter_rms(x: np.ndarray) -> np.ndarray:
+    """RMS over all channels in each quarter of the window."""
     parts = np.array_split(x, _QUARTERS, axis=0)
     return np.array([np.sqrt(np.mean(p**2)) if p.size else 0.0 for p in parts])
 
@@ -133,6 +154,7 @@ def feature_names(config: FeatureConfig) -> list[str]:
 
 
 def _upper_pairs(channels: tuple[str, ...]) -> list[tuple[str, str]]:
+    """Channel pairs of the upper triangle including the diagonal, row by row."""
     n = len(channels)
     return [(channels[i], channels[j]) for i in range(n) for j in range(i, n)]
 
@@ -177,8 +199,8 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
     if config.emg_pattern:
         share = rms / rms.sum()
         log_rms = np.log(rms)
-        corr = np.corrcoef(hp.T) if hp.shape[0] > 2 else np.zeros((8, 8))
-        corr = np.nan_to_num(corr)[np.triu_indices(8, k=1)]
+        corr = np.corrcoef(hp.T) if hp.shape[0] > 2 else np.zeros((_N_EMG, _N_EMG))
+        corr = np.nan_to_num(corr)[np.triu_indices(_N_EMG, k=1)]
         zc, ssc = _crossings(hp, 0.1 * rms)
         mobility, complexity = _hjorth(hp)
         bands, median_freq = _band_shares(hp, config.rows_per_second)
@@ -188,12 +210,12 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
         out.append(np.log(q + _EPS) - np.log(q.mean() + _EPS))
         parts = np.array_split(hp, _QUARTERS, axis=0)
         for p in (parts[0], parts[-1]):
-            pr = np.sqrt(np.mean(p**2, axis=0)) + _EPS if p.size else np.full(8, _EPS)
+            pr = np.sqrt(np.mean(p**2, axis=0)) + _EPS if p.size else np.full(_N_EMG, _EPS)
             out.append(pr / pr.sum())
     if config.imu:
         imu = window.imu.astype(np.float64)
         half = imu.shape[0] // 2
-        half_delta = imu[half:].mean(axis=0) - imu[:half].mean(axis=0) if half else np.zeros(6)
+        half_delta = imu[half:].mean(axis=0) - imu[:half].mean(axis=0) if half else np.zeros(len(IMU_CHANNELS))
         acc_norm = np.linalg.norm(imu[:, :3], axis=1)
         gyro_norm = np.linalg.norm(imu[:, 3:], axis=1)
         gq = _quarter_rms(gyro_norm[:, None])
@@ -213,7 +235,13 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
 
 
 def feature_matrix(windows: list[Window], config: FeatureConfig) -> np.ndarray:
-    """Stack :func:`window_features` for many windows into ``(len(windows), n_features)``."""
+    """Stack :func:`window_features` for many windows into ``(len(windows), n_features)``.
+
+    Raises:
+        DataError: If ``windows`` is empty.
+    """
+    if not windows:
+        raise DataError("cannot build a feature matrix from zero windows")
     return np.stack([window_features(w, config) for w in windows])
 
 
@@ -224,6 +252,8 @@ def standardise_within_groups(x: np.ndarray, groups: np.ndarray) -> np.ndarray:
     (section 9), and which a live device would only have after a short warm-up. It is an experiment
     arm, never on by default.
     """
+    if x.ndim != 2 or len(groups) != len(x):
+        raise DataError(f"x must be 2-D with one group per row; got x {x.shape}, groups {len(groups)}")
     out = np.empty_like(x, dtype=np.float32)
     for g in np.unique(groups):
         m = groups == g

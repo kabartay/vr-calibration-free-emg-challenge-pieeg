@@ -1,40 +1,68 @@
-"""Windows: the unit the models see, and how they are cut from labelled segments.
+"""Windows: the unit every model sees, and how windows are cut from labelled segments.
 
 A test action is one window of at most 1.4 s with every channel mean-centred (data page, v2). Training
 windows are cut from the guided segments of the full sessions the same way, so a model never sees a
-signal property the test files do not have (absolute offsets, gravity direction, orientation angles).
+signal property the test files lack (absolute offsets, gravity direction, orientation angles).
+
+Contents:
+    EMG_CHANNELS, IMU_CHANNELS, WINDOW_SECONDS: Signal layout constants.
+    Window: One window of EMG, IMU and time stamps (validated shapes, identity-hashed).
+    centred: The test preprocessing (per-channel mean removal, ``t`` from 0).
+    CropPlan, Crop, crop_segment: Where 1.4 s windows are cut inside a segment.
+    WindowSet: Windows with ids, groups, labels and crop bookkeeping, aligned by index.
+    resample: Fixed-length resampling on the row index (network inputs).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Final
 
 import numpy as np
 
-EMG_CHANNELS: tuple[str, ...] = tuple(f"ch{i}" for i in range(1, 9))
+from aura.domain.errors import ConfigError, DataError
+
+EMG_CHANNELS: Final[tuple[str, ...]] = tuple(f"ch{i}" for i in range(1, 9))
 """The eight EMG channels, in file order."""
 
-IMU_CHANNELS: tuple[str, ...] = ("ax", "ay", "az", "gx", "gy", "gz")
+IMU_CHANNELS: Final[tuple[str, ...]] = ("ax", "ay", "az", "gx", "gy", "gz")
 """Accelerometer (g) and gyroscope (deg/s) axes present in the test files."""
 
-WINDOW_SECONDS: float = 1.4
+WINDOW_SECONDS: Final[float] = 1.4
 """Length of a test action: ``t`` runs from 0 to just under 1.4 s."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Window:
-    """One mean-centred action window.
+    """One action window.
+
+    Windows compare and hash by identity (``eq=False``): two windows with equal samples are still two
+    actions, and identity hashing lets caches hold windows as weak keys.
 
     Attributes:
-        emg: ``(n, 8)`` EMG samples, one row per file row, centred per channel.
-        imu: ``(n, 6)`` accelerometer and gyroscope samples, centred per channel. The IMU is
-            sampled more slowly than the EMG; between updates the files repeat the last value.
-        t: ``(n,)`` seconds since the window start (quantised by the device's packets).
+        emg: ``(n, 8)`` EMG samples, one row per file row.
+        imu: ``(n, 6)`` accelerometer and gyroscope samples. The IMU is sampled more slowly than the
+            EMG; between updates the files repeat the last value.
+        t: ``(n,)`` seconds (quantised by the device's packets).
+
+    Raises:
+        DataError: If the arrays have the wrong shapes or disagree on ``n``, or the window is empty.
     """
 
     emg: np.ndarray
     imu: np.ndarray
     t: np.ndarray
+
+    def __post_init__(self) -> None:
+        n = self.emg.shape[0] if self.emg.ndim == 2 else -1
+        if self.emg.ndim != 2 or self.emg.shape[1] != len(EMG_CHANNELS):
+            raise DataError(f"emg must be (n, {len(EMG_CHANNELS)}); got {self.emg.shape}")
+        if self.imu.shape != (n, len(IMU_CHANNELS)):
+            raise DataError(f"imu must be ({n}, {len(IMU_CHANNELS)}); got {self.imu.shape}")
+        if self.t.shape != (n,):
+            raise DataError(f"t must be ({n},); got {self.t.shape}")
+        if n == 0:
+            raise DataError("a window needs at least one row")
 
     @property
     def n(self) -> int:
@@ -44,7 +72,7 @@ class Window:
     @property
     def duration(self) -> float:
         """Last minus first time stamp, in seconds."""
-        return float(self.t[-1] - self.t[0]) if self.n else 0.0
+        return float(self.t[-1] - self.t[0])
 
 
 def centred(window: Window) -> Window:
@@ -65,27 +93,45 @@ class CropPlan:
 
     A gesture segment lasts about 3 s and a long rest about 1.55 s, so a segment has ``slack`` =
     duration - 1.4 s of freedom. Each position is a fraction of that slack: 0 cuts at the segment
-    start, 1 ends the window at the segment end.
+    start, 1 ends the window at the segment end, 0.5 is the centre (where the test windows were cut).
 
     Attributes:
         positions: Fractions in ``[0, 1]``; one window is cut per position.
         min_seconds: Segments shorter than this are skipped (the short 0.75 s rests never reach
             the test set, which holds 30 rest and 30 gesture actions per session).
         length: Window length in seconds.
+
+    Raises:
+        ConfigError: If ``positions`` is empty or leaves ``[0, 1]``, or a length is not positive.
     """
 
-    positions: tuple[float, ...] = (0.0,)
+    positions: tuple[float, ...] = (0.5,)
     min_seconds: float = 1.2
     length: float = WINDOW_SECONDS
 
     def __post_init__(self) -> None:
         if not self.positions or any(not 0.0 <= p <= 1.0 for p in self.positions):
-            raise ValueError(f"positions must be non-empty fractions in [0, 1]: {self.positions}")
+            raise ConfigError(f"crop positions must be non-empty fractions in [0, 1]; got {self.positions}")
+        if self.length <= 0 or self.min_seconds < 0:
+            raise ConfigError(f"length must be > 0 and min_seconds >= 0; got {self.length}, {self.min_seconds}")
+
+    @classmethod
+    def parse(cls, text: str) -> CropPlan:
+        """Build a plan from comma-separated positions, e.g. ``"0.3,0.5,0.7"``.
+
+        Raises:
+            ConfigError: If a position is not a number or is out of range.
+        """
+        try:
+            positions = tuple(float(p) for p in text.split(","))
+        except ValueError as error:
+            raise ConfigError(f"crop positions must be comma-separated numbers; got {text!r}") from error
+        return cls(positions=positions)
 
 
 @dataclass(frozen=True)
 class Crop:
-    """A window cut from a segment, as row bounds ``[start, stop)`` and the position used."""
+    """A window cut from a segment: row bounds ``[start, stop)`` and the position used."""
 
     start: int
     stop: int
@@ -95,11 +141,11 @@ class Crop:
 def crop_segment(t: np.ndarray, plan: CropPlan) -> list[Crop]:
     """Cut windows from one segment's time stamps.
 
-    A window holds the rows with ``t0 <= t < t0 + plan.length``, matching a test action whose
-    ``t`` restarts at 0 and stays below 1.4 s.
+    A window holds the rows with ``t0 <= t < t0 + plan.length``, matching a test action whose ``t``
+    restarts at 0 and stays below 1.4 s.
 
     Args:
-        t: Monotonic time stamps of the segment's rows, in seconds.
+        t: Non-decreasing time stamps of the segment's rows, in seconds.
         plan: Positions and minimum segment length.
 
     Returns:
@@ -133,8 +179,11 @@ class WindowSet:
         groups: Validation group of each window: the session number for training, the file
             number for test. Never a model input (rules, section 4).
         labels: Gesture codes, or ``None`` for test windows.
-        segments: Segment key of each window, so crops of one segment can be counted once.
-        positions: Crop position of each window (``nan`` for test windows).
+        segments: Segment key of each window (empty for test windows).
+        positions: Crop position of each window (``nan`` for test windows; may be empty).
+
+    Raises:
+        DataError: If the per-window fields do not all have ``len(windows)`` entries.
     """
 
     windows: list[Window]
@@ -144,12 +193,45 @@ class WindowSet:
     segments: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.int64))
     positions: np.ndarray = field(default_factory=lambda: np.empty(0))
 
+    def __post_init__(self) -> None:
+        n = len(self.windows)
+        sizes = {"ids": len(self.ids), "groups": len(self.groups)}
+        if self.labels is not None:
+            sizes["labels"] = len(self.labels)
+        if self.segments.size:
+            sizes["segments"] = len(self.segments)
+        if self.positions.size:
+            sizes["positions"] = len(self.positions)
+        bad = {k: v for k, v in sizes.items() if v != n}
+        if bad:
+            raise DataError(f"WindowSet fields must have {n} entries like `windows`; got {bad}")
+
     def __len__(self) -> int:
         return len(self.windows)
 
+    @property
+    def labelled(self) -> bool:
+        """Whether the windows carry labels."""
+        return self.labels is not None
+
+    def require_labels(self) -> np.ndarray:
+        """The labels, for code that needs them.
+
+        Raises:
+            DataError: If the set is unlabelled (test windows).
+        """
+        if self.labels is None:
+            raise DataError("this WindowSet has no labels (test windows cannot be used for training)")
+        return self.labels
+
     def subset(self, index: np.ndarray) -> WindowSet:
-        """Return the windows at ``index`` (integer positions or a boolean mask)."""
-        idx = np.flatnonzero(index) if index.dtype == bool else index
+        """Return the windows at ``index`` (integer positions or a boolean mask of ``len(self)``)."""
+        if index.dtype == bool:
+            if index.shape != (len(self),):
+                raise DataError(f"boolean mask must have shape ({len(self)},); got {index.shape}")
+            idx = np.flatnonzero(index)
+        else:
+            idx = index
         return WindowSet(
             windows=[self.windows[i] for i in idx],
             ids=[self.ids[i] for i in idx],
@@ -166,10 +248,17 @@ def resample(x: np.ndarray, length: int) -> np.ndarray:
     The device's time stamps arrive in packets (many rows share one ``t``), so the row index is a
     steadier clock than ``t``. Sessions run at 165-250 rows per second; resampling to a fixed length
     gives the networks a constant input shape at the cost of a small frequency stretch.
+
+    Raises:
+        ConfigError: If ``length`` is below 2.
     """
+    if length < 2:
+        raise ConfigError(f"resample length must be at least 2; got {length}")
     n = x.shape[0]
     if n == length:
         return x.astype(np.float32, copy=False)
+    if n == 1:
+        return np.repeat(x, length, axis=0).astype(np.float32)
     src = np.linspace(0.0, 1.0, n)
     dst = np.linspace(0.0, 1.0, length)
     return np.stack([np.interp(dst, src, x[:, c]) for c in range(x.shape[1])], axis=1).astype(np.float32)

@@ -4,20 +4,22 @@
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![LightGBM 4.7](https://img.shields.io/badge/LightGBM-4.7-blue.svg)
 ![PyTorch 2.15](https://img.shields.io/badge/PyTorch-2.15-blue.svg)
+![Tests](https://img.shields.io/badge/tests-46%20passing-brightgreen.svg)
 
 A personal entry to the Kaggle competition
-[Aura: Calibration-Free EMG Challenge](https://www.kaggle.com/competitions/vr-calibration-free-emg-challenge-pieeg)
-(sponsor: PiEEG).
+[Aura: Calibration-Free EMG Challenge](https://www.kaggle.com/competitions/vr-calibration-free-emg-challenge-pieeg),
+sponsored by PiEEG.
 
 ## The task
 
-- **Device**: the Aura VR wearable band, with 8 EMG channels plus a 3-axis accelerometer and a 3-axis
-  gyroscope.
-- **Input**: one 1.4 s window per action, every channel mean-centred.
-- **Output**: one of six gestures, `rest`, `fist`, `open`, `pinch`, `point` or `thumb-up`.
-- **Catch**: the test people are absent from the 28 training sessions, so the model must work
-  without per-user calibration.
-- **Score**: macro F1 over the six classes on 348 test actions. Deadline 2026-12-01 00:00 UTC.
+| | |
+|---|---|
+| **Device** | Aura VR wristband: 8 EMG channels, 3-axis accelerometer, 3-axis gyroscope |
+| **Input** | One 1.4 s window per action, each channel mean-centred |
+| **Output** | One of six gestures: `rest`, `fist`, `open`, `pinch`, `point`, `thumb-up` |
+| **Catch** | Test participants are absent from the 28 training sessions; no per-user calibration |
+| **Metric** | Macro F1 over the six classes, 348 test actions |
+| **Deadline** | 2026-12-01 00:00 UTC |
 
 ## Contents
 
@@ -26,6 +28,7 @@ A personal entry to the Kaggle competition
 - [Quick start](#quick-start)
 - [Commands](#commands)
 - [Validation](#validation)
+- [Engineering](#engineering)
 - [Repository layout](#repository-layout)
 - [Documentation](#documentation)
 - [Licences and data](#licences-and-data)
@@ -36,30 +39,27 @@ A personal entry to the Kaggle competition
 28 training sessions (3 min each, one fixed guided protocol)
   │  guided segments ≥ 1.2 s: 30 long rests + 30 gestures per session
   ▼
-1.4 s crops at 0.3-0.7 of each segment, mean-centred per channel   (the test preprocessing)
+1.4 s crops at 0.3-0.7 of each segment, mean-centred per channel      (= test preprocessing)
   │
-  ├─► hand-crafted features ─► LightGBM   (best)
-  │     EMG amplitude · amplitude-free EMG pattern · time profile · IMU motion
-  │     · log-covariance of the 8 EMG channels (tangent space)
+  ├─► hand-crafted features ─► LightGBM                                (best)
+  │     EMG amplitude · amplitude-free EMG shape · time profile
+  │     · IMU motion · log-covariance of the 8 EMG channels
   │
-  └─► resampled raw window ─► residual 1-D CNN   (weaker, kept for blends)
+  └─► resampled raw window ─► residual 1-D CNN                         (weaker)
   ▼
 class probabilities
-  │
-  ├─► arg-max per window ──────────────────────► calibration-free submission
-  └─► balanced per test file (transductive) ───► submission that must be disclosed
+  ├─► arg-max per window ─────────────────────► calibration-free submission
+  └─► balanced within each test file ─────────► transductive submission (must be disclosed)
 ```
 
-The data showed three facts that shaped the pipeline. Details are in [docs/DATA.md](docs/DATA.md) and
-[docs/DESIGN.md](docs/DESIGN.md).
+Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DATA.md)):
 
-1. **Test mix.** Each test file holds 60 actions per session, one per long rest or gesture segment,
-   so the test is about 50% rest and 10% per gesture.
-2. **Centre cuts.** The test windows come from the centre of their segments. Their within-window
-   activity profile matches centre crops (KS 0.08) far better than start or end crops (0.22 and 0.18).
-   Validation scores centre crops, and training crops cluster around the centre.
-3. **Two complementary sensors.** EMG alone scores 0.49, the IMU alone 0.48, and the two together
-   0.59.
+1. **The test mix is known.** Each test file holds one action per long rest or gesture segment:
+   about 50% rest and 10% per gesture.
+2. **Test windows are centre cuts.** Their within-window activity profile matches crops from the
+   segment centre (KS 0.08), not the start (0.22) or end (0.18). Validation scores centre crops, and
+   training crops cluster around the centre.
+3. **EMG and IMU are complementary.** EMG alone scores 0.49 and the IMU alone 0.48; together 0.59.
 
 ## Results
 
@@ -68,13 +68,15 @@ The data showed three facts that shaped the pipeline. Details are in [docs/DATA.
 | LightGBM, crops at 0 / 0.5 / 1 | 0.547 | |
 | LightGBM, centre-heavy crops | 0.588 | |
 | **+ log-covariance features (`lgbm-cov`)** | **0.617** | **0.563** |
-| `lgbm-cov` + per-file balanced decision | 0.717 | 0.716 |
+| `lgbm-cov`, balanced within each test file | 0.717 | 0.716 |
 | 1-D CNN | 0.482 | |
 
-- **CV**: 7 session-disjoint folds, 1,679 centre windows.
-- **CV predicts the leaderboard.** Both submissions landed within 0.06 of their CV scores.
-- **Full log**: every run, including failures, is in the
-  [results table](docs/DESIGN.md#4-results).
+- **CV tracks the leaderboard**: both submissions scored within 0.06 of CV.
+- **The leaderboard top is far ahead** (1st 1.000, 10th 0.925, median 0.697, 2026-11-25). Closing that
+  gap is the open problem.
+- **Tried and dropped**: per-session feature z-scoring (0.580), low-band covariance (0.605), CNN in a
+  blend (+0.006), per-session self-training (−0.04 to −0.07).
+- **Full log**: every run, failures included, is in [docs/DESIGN.md](docs/DESIGN.md#4-results).
 
 ## Quick start
 
@@ -86,58 +88,76 @@ VIRTUAL_ENV=$PWD/.venv uv pip install -e .
 kaggle competitions download vr-calibration-free-emg-challenge-pieeg -p data/raw
 (cd data/raw && unzip -q vr-calibration-free-emg-challenge-pieeg.zip)
 
-.venv/bin/python -m aura convert                 # Excel -> data/parquet (once, ~1 min)
-.venv/bin/python -m aura cv --model lgbm-cov     # cross-validate (~4 min, 4 threads)
-.venv/bin/python -m aura submit --model lgbm-cov # submissions/lgbm-cov.csv
+.venv/bin/python -m aura convert                   # Excel -> parquet, once (~1 min)
+.venv/bin/python -m aura cv --model lgbm-cov       # cross-validate (~4 min on 4 threads)
+.venv/bin/python -m aura submit --model lgbm-cov   # writes submissions/lgbm-cov.csv
 ```
 
 ## Commands
 
-| Command | What it does | Writes |
+| Command | Purpose | Writes |
 |---|---|---|
-| `python -m aura convert` | Converts the Excel files to parquet | `data/parquet/` |
-| `python -m aura cv --model M` | Runs session-disjoint cross-validation | `runs/<run>/oof*.npy`, `meta.json` |
-| `python -m aura submit --model M` | Fits on all sessions and predicts the test set | `runs/<run>/test.npy`, `submissions/<run>.csv` |
-| `python -m aura blend --runs a,b` | Averages the probabilities of several runs | OOF score; with `--out`, a run and a submission |
-| `python -m aura compare --base a --new b` | Runs a paired bootstrap over sessions (the adoption rule) | |
+| `convert` | Convert the Excel files to parquet | `data/parquet/` |
+| `cv --model M` | Session-disjoint cross-validation | `runs/<run>/oof*`, `meta.json` |
+| `submit --model M` | Fit on all sessions, predict the test set | `runs/<run>/test.npy`, `submissions/<run>.csv` |
+| `blend --runs a,b` | Average the probabilities of several runs | with `--out`: a run and a submission |
+| `compare --base a --new b` | Paired bootstrap over sessions (the adoption rule) | |
 
-Common options:
+Run each as `.venv/bin/python -m aura <command>`. Common options:
 
-- `--train-positions 0.3,0.4,0.5,0.6,0.7`: where training crops are cut (fractions of a segment's slack).
-- `--eval-position 0.5`: where the evaluation crop is cut.
-- `--folds 0`: a quick look at one fold.
-- `--seed N`: the random seed.
-- `--decision argmax|balanced`: how probabilities become labels.
+| Option | Meaning | Default |
+|---|---|---|
+| `--train-positions` | Where training crops are cut, as fractions of a segment's slack | `0.3,0.4,0.5,0.6,0.7` |
+| `--eval-position` | Where the evaluation crop is cut | `0.5` |
+| `--decision` | `argmax` (calibration-free) or `balanced` (transductive) | `argmax` |
+| `--folds` | Run only these folds, for a quick look | all 7 |
+| `--seed` | Model seed | `0` |
 
-Presets (`--model`) are defined in [aura/interfaces/models.py](aura/interfaces/models.py):
+Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/models.py):
 
-| Family | Presets |
+| Preset | Description |
 |---|---|
-| LightGBM | `lgbm`, `lgbm-cov`, `lgbm-cov2`, `lgbm-noamp`, `lgbm-emg`, `lgbm-imu`, `lgbm-groupz` |
-| CNN | `cnn`, `cnn-shift1`, `cnn-emg` |
+| `lgbm-cov` | Default features + EMG log-covariance (current best) |
+| `lgbm` | Default feature groups |
+| `lgbm-cov2` | + covariance of the low band too |
+| `lgbm-noamp`, `lgbm-emg`, `lgbm-imu` | Ablations: no EMG amplitude, EMG only, IMU only |
+| `lgbm-groupz` | Features z-scored within each recording (transductive) |
+| `cnn`, `cnn-shift1`, `cnn-emg` | 1-D CNN; with channel-rotation augmentation; EMG only |
 
 ## Validation
 
-- **Groups**: no participant id exists, so each session is a group: 7 folds of 4 sessions with a
-  fixed seed. If one person recorded several sessions, CV would be optimistic. The leaderboard so
-  far does not show it.
-- **Evaluation windows**: one centre crop per test-like segment, 1,679 in all (839 rest and 168 per
-  gesture).
-- **Adoption rule**: a paired bootstrap over sessions. The 95% interval of the gain must be above zero
+- **Groups.** The data has no participant id, so each session is a group: 7 folds of 4 sessions with a
+  fixed seed. Sessions of one person in different folds would make CV optimistic; the leaderboard
+  shows no sign of it.
+- **Evaluation windows.** One centre crop per test-like segment: 1,679 windows (839 rest, 168 per gesture).
+- **Adoption rule.** Paired bootstrap over sessions: the 95% interval of the gain must lie above zero,
   and more sessions must gain than lose.
-- **Transductive arms**: `--decision balanced` and `lgbm-groupz` use whole test files. The rules allow
-  this only with disclosure, and it cannot run live on the device. These arms are measured and
-  labelled, and they are never the default.
+- **Transductive arms.** `--decision balanced` and `lgbm-groupz` use whole test files. The rules allow
+  this only with disclosure, and it cannot run live on the device, so these arms are labelled and are
+  never the default.
+
+## Engineering
+
+- **Clean architecture.** Four layers (domain → application → adapters → interfaces). A test fails the
+  build if a layer imports an outer one, or if the inner layers import anything but numpy.
+- **Typed errors.** Every deliberate failure is an `AuraError` subclass (`ConfigError`, `DataError`,
+  `NotFittedError`, `RunError`). The CLI prints it as one line and exits with status 2. There are no
+  bare `assert`s in library code.
+- **Validated data.** `Window` checks array shapes. `WindowSet` checks that its fields align.
+  Submissions are validated and written atomically.
+- **Reproducible runs.** Each run records its settings, scores and git commit in `runs/<run>/meta.json`.
+  The folds never change.
+- **Checks.** 46 tests (`pytest`) and `ruff` run before every commit.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `aura/domain/` | Windows and crops, features, metric, folds, decision rules (numpy only) |
+| `aura/domain/` | Windows and crops, features, metric, folds, decision rules, errors (numpy only) |
 | `aura/application/` | Ports, cross-validation, fit-and-predict |
 | `aura/adapters/` | Parquet sessions, LightGBM, CNN (PyTorch), CSV, run store |
 | `aura/interfaces/` | Presets, CLI |
-| `scripts/experiments/` | One-off analyses (`crop_position.py`) |
+| `scripts/experiments/` | One-off analyses (`crop_position.py`, `self_training.py`) |
 | `tests/` | Unit tests, layer rule, data checks (skipped without data) |
 | `docs/` | COMPETITION, DATA, ARCHITECTURE, DESIGN |
 | `openspec/` | Specs (current behaviour) and changes (planned work) |
@@ -149,7 +169,7 @@ Presets (`--model`) are defined in [aura/interfaces/models.py](aura/interfaces/m
 |---|---|
 | [docs/COMPETITION.md](docs/COMPETITION.md) | Task, metric, rules, deadlines, prize terms |
 | [docs/DATA.md](docs/DATA.md) | Measured facts about the files, the protocol and the test |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, ports, where new code goes |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, ports, errors, where new code goes |
 | [docs/DESIGN.md](docs/DESIGN.md) | Decisions and every result, failures included |
 
 ## Licences and data
@@ -161,16 +181,15 @@ Presets (`--model`) are defined in [aura/interfaces/models.py](aura/interfaces/m
 | Package | Licence |
 |---|---|
 | numpy, pandas, scipy, scikit-learn | BSD-3-Clause |
+| PyTorch | BSD-3-Clause |
 | LightGBM | MIT |
-| PyTorch | BSD-3-Clause (BSD-style) |
-| pyarrow | Apache-2.0 |
 | python-calamine | MIT |
+| pyarrow | Apache-2.0 |
 
-**External data and pretrained models**: none. The rules require any such use to be disclosed in a
-public discussion before the entry deadline.
+**External data and pretrained models**: none. Any such use must be disclosed in a public competition
+discussion before the entry deadline.
 
 **Competition data**:
 
-- It may be used only for this competition (rules, section 6).
-- It is never committed to this repository or uploaded anywhere.
-- `data/`, `runs/` and `submissions/` are git-ignored.
+- Use is limited to this competition (rules, section 6).
+- It is never committed or uploaded; `data/`, `runs/` and `submissions/` are git-ignored.

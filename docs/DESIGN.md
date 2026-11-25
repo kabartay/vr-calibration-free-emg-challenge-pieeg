@@ -52,6 +52,7 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `lgbm-groupz` | all + per-session z-score | c5 | 0.5 | 0.5803 | 0.623 | | transductive normalisation: no gain, dropped |
 | `lgbm-cov` | all + log-covariance | c5 | 0.5 | 0.6169 | 0.717 | | vs c5: +0.029, CI [-0.007, +0.060] (arg-max); balanced +0.038, CI [+0.013, +0.065], 6/28 lose; **current best**, pinch F1 0.18 -> 0.35 |
 | `lgbm-cov2` | all + log-covariance high and low band | c5 | 0.5 | 0.6046 | 0.715 | | low band adds nothing |
+| `lgbm-cov-s1` | as `lgbm-cov`, seed 1 | c5 | 0.5 | 0.6192 | 0.722 | | seed noise about 0.003 |
 | `cnn-c7` | CNN | 0.2-0.8 x7 | 0.5 | 0.4823 | 0.515 | | blend with `lgbm-cov` 3:1: 0.6231 (+0.006), not kept |
 
 ## 5. Findings
@@ -92,7 +93,23 @@ space) adds the most of any group (+0.029), mainly on pinch and thumb-up.
 
 `lgbm-cov` fitted on all 28 sessions. Arg-max predicts 211 rest of 348 (61%; the protocol implies
 ~50%) and 54 point; the balanced decision gives 180 rest and 30-36 per gesture. The two files agree on
-85% of actions. Not submitted yet: owner's choice.
+85% of actions. Both submitted on 2026-11-25 (owner's go).
+
+### 5.6 Leaderboard agrees with CV; the top is elsewhere (2026-11-25)
+
+| Submission | CV | Public LB |
+|---|---|---|
+| `lgbm-cov.csv` (arg-max, calibration-free) | 0.617 | 0.563 |
+| `lgbm-cov-bal-balanced.csv` (per-file balanced) | 0.717 | 0.716 |
+
+The session-disjoint CV predicts the leaderboard, so the test people are new people as claimed. The
+public leaderboard on 2026-11-25 (367 teams): 1st 1.000 (two teams), 10th 0.925, 50th 0.854, 100th
+0.821, median 0.697. Our balanced file would rank about 175th. The order of actions inside a test file
+shows no protocol pattern (checked on our predictions), so the top is not an ordering leak we can see.
+The likely lever is unsupervised adaptation to each test file: within one person the gestures
+separate far more easily than across people, and a test file is one or two people's whole session.
+
+Seed check: `lgbm-cov` with seed 1 scores 0.6192 (balanced 0.7218) vs 0.6169 (0.7172) at seed 0.
 
 ## 6. Ideas not yet tried
 
@@ -101,3 +118,10 @@ space) adds the most of any group (+0.029), mainly on pinch and thumb-up.
 - Covariance in more bands (filter bank) or of EMG and IMU together; recentring covariances per session (transductive).
 - LightGBM tuning (rounds, leaves) and seed averaging.
 - Label smoothing over the onset: the first part of a gesture segment may still be the transition.
+
+## 7. Submissions
+
+| Date | File | CV | Public LB | Note |
+|---|---|---|---|---|
+| 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
+| 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced (transductive, disclose if final) |

@@ -161,6 +161,22 @@ PRESETS: Final[dict[str, Preset]] = {
         },
         "bag-bands-gain4 without the EMG amplitude group",
     ),
+    "bag-gain4-noamp-notime": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_time=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+        },
+        "bag-gain4-noamp without the time-profile group",
+    ),
+    "bag-gain6-noamp": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 6,
+        },
+        "bag-gain4-noamp with 6 gain copies",
+    ),
     "bag-gain4-r800": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rounds": 800}, "bag-bands-gain4 with 800 rounds"
     ),

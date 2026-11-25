@@ -7,6 +7,8 @@ Commands:
               submissions/<run>.csv.
     blend     Average the probabilities of several runs (OOF score and, with --out, a submission).
     compare   Paired bootstrap of two runs' OOF predictions (the adoption rule).
+    train     Fit a LightGBM preset on every session and save it to models/<run>/ (weights + config).
+    predict   Load a saved model and write the submission (reproduces `submit` from saved weights).
 
 Every deliberate failure (:class:`aura.domain.errors.AuraError`, a missing file) is reported as one line
 on stderr with exit status 2; anything else is a bug and keeps its traceback.
@@ -68,6 +70,7 @@ class Workspace:
     parquet: Path = Path("data/parquet")
     runs: Path = Path("runs")
     submissions: Path = Path("submissions")
+    models: Path = Path("models")
 
     def source(self) -> ParquetSessions:
         """The window source over the parquet cache."""
@@ -330,7 +333,57 @@ class CompareCommand(Command):
         print("predicted counts base", _counts(decode(base_codes)), "new", _counts(decode(new_codes)))
 
 
-COMMANDS: Final[tuple[type[Command], ...]] = (ConvertCommand, CvCommand, SubmitCommand, BlendCommand, CompareCommand)
+class TrainCommand(_ModelCommand):
+    """Fit a LightGBM preset on every session and save its weights."""
+
+    name = "train"
+    help = "fit a LightGBM preset on every session and save it to models/<run>/"
+
+    def run(self, args: argparse.Namespace) -> None:
+        from aura.adapters.lgbm import LgbmClassifier
+
+        model = factory(args.model, args.seed)()
+        if not isinstance(model, LgbmClassifier):
+            raise ConfigError(f"{args.model} is not a LightGBM preset; only those can be saved")
+        start = time.perf_counter()
+        model.fit(self.workspace.source().train(CropPlan.parse(args.train_positions)))
+        folder = self.workspace.models / self.run_name(args)
+        model.save(folder)
+        print(f"saved {args.model} to {folder} in {time.perf_counter() - start:.0f} s")
+
+
+class PredictCommand(Command):
+    """Write a submission from a saved model."""
+
+    name = "predict"
+    help = "load a saved model and write the submission"
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--model-dir", required=True, type=Path, help="folder written by `train`")
+        parser.add_argument("--out", type=Path, help="submission path (default: submissions/<folder>-saved.csv)")
+
+    def run(self, args: argparse.Namespace) -> None:
+        from aura.adapters.lgbm import LgbmClassifier
+
+        model = LgbmClassifier.load(args.model_dir)
+        test = self.workspace.source().test()
+        start = time.perf_counter()
+        probs = model.predict_proba(test)
+        path = args.out or self.workspace.submissions / f"{args.model_dir.name}-saved.csv"
+        gestures = write_submission(CsvSubmission(path), test, SUBMIT_DECISIONS["argmax"](probs, test.groups))
+        seconds = time.perf_counter() - start
+        print(f"wrote {path} ({seconds:.1f} s for {len(test)} windows); predicted counts {_counts(gestures)}")
+
+
+COMMANDS: Final[tuple[type[Command], ...]] = (
+    ConvertCommand,
+    CvCommand,
+    SubmitCommand,
+    BlendCommand,
+    CompareCommand,
+    TrainCommand,
+    PredictCommand,
+)
 """Every sub-command, in ``--help`` order."""
 
 

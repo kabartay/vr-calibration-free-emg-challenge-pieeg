@@ -3,21 +3,23 @@
 Contents:
     LgbmConfig: Booster, bagging, augmentation and preprocessing settings.
     GainAugmenter: Deterministic per-channel gain copies of training windows.
-    LgbmClassifier: The :class:`aura.application.ports.Classifier`.
+    LgbmClassifier: The :class:`aura.application.ports.Classifier`, with ``save`` and ``load``.
 """
 
 from __future__ import annotations
 
+import json
 import weakref
 import zlib
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Final
 
 import lightgbm as lgb
 import numpy as np
 
 from aura.adapters.feature_cache import SHARED_CACHE, FeatureCache
-from aura.domain.errors import ConfigError, NotFittedError
+from aura.domain.errors import ConfigError, DataError, NotFittedError
 from aura.domain.features import FeatureConfig, standardise_within_groups
 from aura.domain.labels import N_CLASSES
 from aura.domain.windows import EMG_CHANNELS, Window, WindowSet, with_emg_gains, with_emg_rotation
@@ -140,6 +142,28 @@ def _augmenter(copies: int, jitter: float, rotations: tuple[int, ...]) -> GainAu
     return _AUGMENTERS.setdefault(key, GainAugmenter(copies, jitter, rotations))
 
 
+BUNDLE_VERSION: Final[int] = 1
+"""Format version of a saved model folder (``config.json`` + ``booster_<i>.txt``)."""
+
+
+def config_to_json(config: LgbmConfig) -> dict[str, Any]:
+    """JSON-ready form of a config (tuples become lists)."""
+    return asdict(config)
+
+
+def config_from_json(data: dict[str, Any]) -> LgbmConfig:
+    """Rebuild a config saved by :func:`config_to_json`.
+
+    Raises:
+        ConfigError: If a field is unknown or invalid.
+    """
+    try:
+        features = FeatureConfig(**data["features"])
+        return LgbmConfig(**{**data, "features": features, "rotations": tuple(data.get("rotations", ()))})
+    except (KeyError, TypeError) as error:
+        raise ConfigError(f"invalid saved LightGBM config: {error}") from error
+
+
 class LgbmClassifier:
     """:class:`aura.application.ports.Classifier` with LightGBM over :mod:`aura.domain.features`.
 
@@ -193,3 +217,39 @@ class LgbmClassifier:
             raise NotFittedError(f"{self.name}: call fit() before predict_proba()")
         x = self._matrix(windows)
         return np.mean([np.asarray(b.predict(x)) for b in self.boosters], axis=0)
+
+    def save(self, folder: Path) -> None:
+        """Write ``config.json`` and one ``booster_<i>.txt`` per booster to ``folder``.
+
+        Raises:
+            NotFittedError: If the model is not fitted.
+        """
+        if not self.boosters:
+            raise NotFittedError(f"{self.name}: nothing to save; call fit() first")
+        folder.mkdir(parents=True, exist_ok=True)
+        meta = {"version": BUNDLE_VERSION, "name": self.name, "config": config_to_json(self.config)}
+        (folder / "config.json").write_text(json.dumps(meta, indent=2) + "\n")
+        for i, booster in enumerate(self.boosters):
+            booster.save_model(str(folder / f"booster_{i}.txt"))
+
+    @classmethod
+    def load(cls, folder: Path, cache: FeatureCache | None = None) -> LgbmClassifier:
+        """Load a model written by :meth:`save`.
+
+        Raises:
+            FileNotFoundError: If ``folder`` has no ``config.json``.
+            DataError: If the version or the number of boosters does not match.
+        """
+        path = folder / "config.json"
+        if not path.exists():
+            raise FileNotFoundError(f"{path} not found; train a model with `python -m aura train` first")
+        meta = json.loads(path.read_text())
+        if meta.get("version") != BUNDLE_VERSION:
+            raise DataError(f"{folder}: model format {meta.get('version')}, expected {BUNDLE_VERSION}")
+        config = config_from_json(meta["config"])
+        files = sorted(folder.glob("booster_*.txt"), key=lambda f: int(f.stem.split("_")[1]))
+        if len(files) != config.n_seeds:
+            raise DataError(f"{folder}: {len(files)} booster files for n_seeds={config.n_seeds}")
+        model = cls(config, meta["name"], cache)
+        model.boosters = [lgb.Booster(model_file=str(f)) for f in files]
+        return model

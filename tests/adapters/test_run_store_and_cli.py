@@ -96,3 +96,23 @@ def test_gain_augmenter_is_deterministic_and_reuses_copies():
     assert np.allclose(other.windows[3].emg, first.windows[3].emg)
     ratio = first.windows[2].emg / ws.windows[0].emg
     assert np.allclose(ratio, ratio[0]) and np.allclose(first.windows[2].imu, ws.windows[0].imu)
+
+
+def test_lgbm_save_load_round_trip_and_single_window_predictor(tmp_path):
+    from aura.adapters.lgbm import LgbmClassifier, LgbmConfig
+    from aura.application.predictor import GesturePredictor
+    from aura.domain.features import FeatureConfig
+
+    windows = [_window(i) for i in range(30)]
+    ws = WindowSet(windows=windows, ids=[str(i) for i in range(30)], groups=np.arange(30) % 3, labels=np.arange(30) % 6)
+    model = LgbmClassifier(LgbmConfig(features=FeatureConfig(emg_cov=True), rounds=5, n_seeds=2, gain_copies=1), "t")
+    model.fit(ws)
+    model.save(tmp_path / "m")
+    loaded = LgbmClassifier.load(tmp_path / "m")
+    assert loaded.config == model.config
+    assert np.allclose(loaded.predict_proba(ws), model.predict_proba(ws))
+    w = windows[0]
+    pred = GesturePredictor(loaded).predict(w.emg + 1e5, w.imu + 3.0)
+    assert pred.gesture in pred.probabilities and abs(sum(pred.probabilities.values()) - 1) < 1e-4
+    with pytest.raises(FileNotFoundError):
+        LgbmClassifier.load(tmp_path / "missing")

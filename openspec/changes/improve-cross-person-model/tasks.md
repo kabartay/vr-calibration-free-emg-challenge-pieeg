@@ -11,17 +11,17 @@
 ## 3. CNN
 
 - [x] 3.1 CNN with 7 centre-region crops: 0.4823 (MEASURED, `cnn-c7`). Verify: `python -m aura cv --model cnn --train-positions 0.2,...,0.8 --run cnn-c7`
-- [ ] 3.2 Variants: channel rotation, EMG only, seeds. Verify: `compare`
+- [x] 3.2 Channel rotation 0.4904 (`cnn-shift1-c7`); LightGBM seed 1 0.6192 vs 0.6169: seed noise ~0.003 (MEASURED). Verify: `python -m aura cv --model cnn-shift1 ...`
 
 ## 4. Blend and submission
 
-- [ ] 4.1 Blend of the best LightGBM and CNN. Verify: `python -m aura blend --runs ... --out ...`
-- [ ] 4.2 Transductive arms measured: balanced decision, `lgbm-groupz`; owner decides. Verify: DESIGN section 5
+- [x] 4.1 Blend `lgbm-cov` + `cnn-c7` 3:1: 0.6231 (+0.006), not kept (MEASURED). Verify: `python -m aura blend --runs lgbm-cov,cnn-c7 --weights 3,1`
+- [x] 4.2 Transductive arms: balanced +0.10 (LB 0.716), `lgbm-groupz` no gain. Owner 2026-11-25: final picks = one arg-max, one balanced. Verify: DESIGN 3, 5.6
 - [x] 4.3 Submission files written and submitted 2026-11-25: arg-max LB 0.563, balanced LB 0.716 (MEASURED). Verify: `kaggle competitions submissions`
 
 ## 5. Docs
 
-- [ ] 5.1 docs/DESIGN.md results table and findings; README status
+- [x] 5.1 docs/DESIGN.md results table and findings; README status
 
 ## 6. Code quality (owner request 2026-11-25)
 
@@ -31,4 +31,5 @@
 ## 7. Leaderboard gap
 
 - [x] 7.1 Per-session self-training: -0.04 to -0.07 vs balancing (MEASURED, `scripts/experiments/self_training.py`); rejected
-- [ ] 7.2 Next idea for the gap to the top (0.9+): to be proposed with evidence
+- [x] 7.2 Gap analysis: within-session ceiling 0.692; test_3 holds training session 23 verbatim (60 actions) — a leak, not used (MEASURED, DESIGN 5.8)
+- [ ] 7.3 Owner: report the test_3 overlap privately to the host? Drop session 23 from training?

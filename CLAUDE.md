@@ -19,6 +19,10 @@ Personal Kaggle entry (not Finkele work). Repository, docs and chat are in Engli
 - Never use as inputs: session/file numbers, `label*`, `optical_*`, `handedness`, finger-curl columns,
   `roll`/`pitch`/`yaw`. Whole-recording statistics (per-file normalisation) are allowed but must be
   disclosed and would fail the live check; never adopt them without the owner's yes.
+- Final picks (owner, 2026-11-25): one arg-max (calibration-free) file and one per-file balanced file. The
+  balanced one must be disclosed in the winner write-up.
+- LEAK: test_3 contains training session 23 verbatim (DESIGN 5.8). Never look up or use those labels; any
+  matching code stays out of the pipeline.
 - External data or pretrained models must be disclosed in a public discussion before the entry deadline.
 - Competition data: competition use only. Never commit it or upload it anywhere.
 

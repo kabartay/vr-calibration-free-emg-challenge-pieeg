@@ -30,6 +30,8 @@ will check the top models live on the device with new users, which favours a cal
 | 2026-11-24 | torch and LightGBM never in one process | Segfault on import of both (OpenMP runtimes) | presets import adapters lazily; `tests/test_architecture.py` |
 | 2026-11-24 | Adoption: paired bootstrap over sessions, CI > 0 and more sessions gaining than losing | 6 windows per gesture per session: one flipped window moves a session's macro F1 by ~0.05. The first rule (at most 7 of 28 losing) rejected `lgbm-c5` despite CI [+0.011, +0.072]; relaxed the same day | `aura/domain/metric.py` |
 | 2026-11-24 | Training crops at 0.3, 0.4, 0.5, 0.6, 0.7 by default | Measured best of four crop plans; matches the centre-cut test | results `lgbm-c5` |
+| 2026-11-25 | Final picks: one calibration-free (arg-max) file and one per-file balanced file | Owner's decision: the balanced file is worth ~+0.10 but must be disclosed and cannot run live; picking one of each hedges ranking against the live check | DESIGN 5.6 |
+| 2026-11-25 | The test_3 / session 23 overlap is never used | Rules section 6 (no hidden labels, report leakage privately) | DESIGN 5.8 |
 | 2026-11-24 | Per-session feature standardisation dropped | No gain (0.5803 vs 0.5876) and would need disclosure | `lgbm-groupz` |
 | 2026-11-24 | Default decision is the per-window arg-max; per-file balancing is a separate, named arm | Balancing uses the whole test file (rules section 9: must be disclosed; impossible live). Owner decides before any submission uses it | `aura/domain/decision.py` |
 
@@ -53,6 +55,7 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `lgbm-cov` | all + log-covariance | c5 | 0.5 | 0.6169 | 0.717 | | vs c5: +0.029, CI [-0.007, +0.060] (arg-max); balanced +0.038, CI [+0.013, +0.065], 6/28 lose; **current best**, pinch F1 0.18 -> 0.35 |
 | `lgbm-cov2` | all + log-covariance high and low band | c5 | 0.5 | 0.6046 | 0.715 | | low band adds nothing |
 | `lgbm-cov-s1` | as `lgbm-cov`, seed 1 | c5 | 0.5 | 0.6192 | 0.722 | | seed noise about 0.003 |
+| `cnn-shift1-c7` | CNN + channel rotation | 0.2-0.8 x7 | 0.5 | 0.4904 | 0.520 | | +0.008 over `cnn-c7`; still far below LightGBM |
 | `cnn-c7` | CNN | 0.2-0.8 x7 | 0.5 | 0.4823 | 0.515 | | blend with `lgbm-cov` 3:1: 0.6231 (+0.006), not kept |
 
 ## 5. Findings
@@ -119,6 +122,22 @@ session alone and mix its probabilities with the cross-person model's, for 1-5 r
 lost to plain balancing (0.7172): -0.039 to -0.074, all 95% intervals below zero, 18-22 of 28 sessions
 losing. The arg-max score rose slightly (to 0.643), but the balanced one fell: the pseudo-labels'
 errors are self-confirming. Not pursued in this form.
+
+### 5.8 Within one person the ceiling is low; test_3 contains training session 23 (2026-11-25)
+
+`scripts/experiments/within_session.py`: logistic regression trained and tested inside each session
+(leave one segment out, features standardised within the session) reaches only 0.692 macro F1 (median
+session 0.695, worst 0.301). A per-person model on 59 windows is no better than our cross-person model
+with balancing (0.717). Window metadata (rows, duration, rows per second) does not differ by class.
+
+Search for test windows inside the training sessions (consecutive-sample differences survive the
+mean-centring): **60 of the 110 actions of test_3 are identical to stretches of training session 23**;
+no matches in test_1, 2, 4, 5. So test_3 is session 23 plus about 50 actions of another person.
+
+Rules section 6 forbids obtaining or using hidden test labels and asks that suspected leakage be
+reported privately to the host. We do not use the match: no label lookup, no matching code in the
+pipeline. The submissions come from models trained on all 28 sessions as the rules intend. The owner
+decides whether to report it (recommended) and whether to drop session 23 from training.
 
 ## 6. Ideas not yet tried
 

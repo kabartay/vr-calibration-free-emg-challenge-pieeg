@@ -155,6 +155,28 @@ The competition discussion (host posts of 2026-10-29, 11-04, 11-13; COMPETITION.
 So the target is the calibration-free arg-max model, measured by `cv_macro_f1`. Public notebooks were read
 for ideas the same day (section 5.10).
 
+### 5.10 Public notebooks (read as text, 2026-11-25)
+
+Fifteen notebooks pulled with `kaggle kernels pull` into `refs/notebooks/` (not in git), converted to text
+and read; none executed. Saved outputs were absent, so only scores typed into markdown are known.
+
+| Notebook | Claimed score | Method in one line | Usable for us |
+|---|---|---|---|
+| foysalemonshanto, 4 data leaks | LB 1.000 (v1) | duration, protocol order, yaw clock, test_3 = train_23 | nothing; v1-era, the reason for v2 |
+| arsen123, hum removal | CV 0.74, LB 0.827 | CSP + multi-band and half/third-window covariances, RBF kernel ridge, heavy per-file adaptation | the covariance/CSP features; not the adaptation |
+| avikdas567, multimodal | CV 0.651 (LGBM), 0.672 (LGBM+XGB+CatBoost) | 165 features, GBM ensemble, OOF class multipliers | the ensemble (+0.021) |
+| shawnjuyangke v1 / v4 | LB 0.578 / 0.662 | Conv-Transformer + STFT branch, SupCon, subject-adversarial head; v4 adds BN re-estimation and Tent on test | v1 recipe (augmentation, SupCon); not Tent |
+| subhanjan33, EDA | qualitative | leave-one-person-out logistic regression; mains hum at 50 Hz in most files, 60 Hz in 7 train and 2 test files | exclude 45-70 Hz from spectral features |
+| rishabhbafna (2), mathieuw, swarnasekhardhar, chaitanyajamble | none quoted | sub-band tangent covariances, ring-DFT features; all use forbidden quotas, priors, the overlap or duration | individual features only |
+| sanjay0614 | blends LB 0.53-0.65 | 557 features incl. sorted-channel vectors, envelope shape | sorted / relative channel features |
+
+Arms built from them (presets `lgbm-bands`, `lgbm-nomains`, `lgbm-eigen`, `lgbm-full`, `et-cov`,
+`lr-cov`): sub-band covariances skipping the mains range (10-30, 30-45, 70-112 Hz) plus first/second
+half covariances; spectral shares without 45-70 Hz; covariance eigenvalue shares; ExtraTrees and
+logistic regression for an ensemble. Not taken: test-time adaptation (Tent, BN re-estimation,
+pseudo-labels, per-file z-scoring; they fail the live check), class multipliers fitted to the
+protocol mix (a prior), bands above 100 Hz (our rate is ~225 rows/s).
+
 ## 6. Ideas not yet tried
 
 - Per-window channel normalisation in the CNN, more crops, smaller network, seed averaging.

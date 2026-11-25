@@ -7,7 +7,7 @@ the process segfaults when both are loaded (measured 2026-11-24), so a process l
 
 Contents:
     Preset: Base class of a named configuration.
-    LgbmPreset, CnnPreset: The two model families.
+    LgbmPreset, SklearnPreset, CnnPreset: The model families.
     PRESETS: Every preset by name.
     factory: A :data:`aura.application.ports.ClassifierFactory` for a preset and seed.
 """
@@ -75,6 +75,24 @@ class CnnPreset(Preset):
         return CnnClassifier(config, name)
 
 
+@dataclass(frozen=True)
+class SklearnPreset(Preset):
+    """scikit-learn preset: ``options`` are fields of :class:`aura.adapters.sklearn_models.SklearnConfig`."""
+
+    def build(self, name: str, seed: int) -> Classifier:
+        """Instantiate the classifier with ``seed``."""
+        from aura.adapters.sklearn_models import SklearnClassifier, SklearnConfig
+
+        try:
+            config = SklearnConfig(**{**self.options, "seed": seed})
+        except TypeError as error:
+            raise ConfigError(f"preset {name}: {error}") from error
+        return SklearnClassifier(config, name)
+
+
+_BANDS = FeatureConfig(emg_cov=True, emg_cov_bands=True)
+_FULL = FeatureConfig(emg_cov=True, emg_cov_bands=True, emg_eigen=True, exclude_mains=True)
+
 PRESETS: Final[dict[str, Preset]] = {
     "lgbm": LgbmPreset(description="all default feature groups"),
     "lgbm-cov": LgbmPreset(
@@ -89,6 +107,18 @@ PRESETS: Final[dict[str, Preset]] = {
         {"features": FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False)}, "IMU only"
     ),
     "lgbm-groupz": LgbmPreset({"group_standardise": True}, "per-recording z-scored features (transductive)"),
+    "lgbm-bands": LgbmPreset({"features": _BANDS}, "lgbm-cov + sub-band and half-window covariances"),
+    "lgbm-nomains": LgbmPreset(
+        {"features": FeatureConfig(emg_cov=True, exclude_mains=True)}, "lgbm-cov with 45-70 Hz left out of spectra"
+    ),
+    "lgbm-eigen": LgbmPreset({"features": FeatureConfig(emg_cov=True, emg_eigen=True)}, "lgbm-cov + eigen shares"),
+    "lgbm-full": LgbmPreset({"features": _FULL}, "bands + eigen shares + mains-free spectra"),
+    "et-cov": SklearnPreset(
+        {"learner": "extra_trees", "features": FeatureConfig(emg_cov=True)}, "ExtraTrees, lgbm-cov features"
+    ),
+    "lr-cov": SklearnPreset(
+        {"learner": "logistic", "features": FeatureConfig(emg_cov=True)}, "logistic regression, lgbm-cov features"
+    ),
     "cnn": CnnPreset(description="residual 1-D CNN, EMG + IMU"),
     "cnn-shift1": CnnPreset({"channel_shift": 1}, "CNN with random rotation of the EMG channels by one"),
     "cnn-emg": CnnPreset({"use_imu": False}, "CNN on EMG only"),

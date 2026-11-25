@@ -1,60 +1,23 @@
 """LightGBM on the hand-crafted window features.
 
 Contents:
-    FeatureCache: Features of each window object, computed once per process and configuration.
     LgbmConfig: Booster and preprocessing settings.
     LgbmClassifier: The :class:`aura.application.ports.Classifier`.
 """
 
 from __future__ import annotations
 
-import weakref
 from dataclasses import dataclass, field
 from typing import Any
 
 import lightgbm as lgb
 import numpy as np
 
-from aura.domain.errors import ConfigError, DataError, NotFittedError
-from aura.domain.features import FeatureConfig, standardise_within_groups, window_features
+from aura.adapters.feature_cache import SHARED_CACHE, FeatureCache
+from aura.domain.errors import ConfigError, NotFittedError
+from aura.domain.features import FeatureConfig, standardise_within_groups
 from aura.domain.labels import N_CLASSES
-from aura.domain.windows import Window, WindowSet
-
-
-class FeatureCache:
-    """Features of each :class:`Window` per :class:`FeatureConfig`.
-
-    Cross-validation hands the same window objects to every fold, so each window is featurised once
-    per process instead of once per fold. Windows are weak keys (they hash by identity), so entries
-    disappear with their windows.
-    """
-
-    def __init__(self) -> None:
-        self._store: weakref.WeakKeyDictionary[Window, dict[FeatureConfig, np.ndarray]] = weakref.WeakKeyDictionary()
-
-    def __len__(self) -> int:
-        return len(self._store)
-
-    def matrix(self, windows: list[Window], config: FeatureConfig) -> np.ndarray:
-        """``(len(windows), n_features)`` features.
-
-        Raises:
-            DataError: If ``windows`` is empty.
-        """
-        if not windows:
-            raise DataError("cannot featurise zero windows")
-        rows = []
-        for w in windows:
-            per_config = self._store.setdefault(w, {})
-            row = per_config.get(config)
-            if row is None:
-                row = per_config[config] = window_features(w, config)
-            rows.append(row)
-        return np.stack(rows)
-
-
-SHARED_CACHE = FeatureCache()
-"""Process-wide cache used by default, so every fold's fresh classifier reuses earlier features."""
+from aura.domain.windows import WindowSet
 
 
 def _default_params() -> dict[str, Any]:

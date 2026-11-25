@@ -36,6 +36,10 @@ from aura.domain.windows import EMG_CHANNELS, IMU_CHANNELS, Window
 _EPS: Final[float] = 1e-6
 _BANDS_HZ: Final[tuple[tuple[float, float], ...]] = ((0, 10), (10, 25), (25, 45), (45, 70), (70, 125))
 _QUARTERS: Final[int] = 4
+_MAINS_HZ: Final[tuple[float, float]] = (45.0, 70.0)
+
+COV_BANDS_HZ: Final[tuple[tuple[float, float], ...]] = ((10, 30), (30, 45), (70, 112))
+"""Sub-bands of the band covariances; 45-70 Hz is skipped because it holds 50/60 Hz mains hum."""
 _N_EMG: Final[int] = len(EMG_CHANNELS)
 
 
@@ -51,6 +55,11 @@ class FeatureConfig:
         emg_cov: Matrix logarithm of the trace-normalised 8x8 covariance (36 values).
         emg_cov_low: The same for the low band (the moving average removed by the high-pass, below
             about 25 Hz), which carries movement and slow muscle activity.
+        emg_cov_bands: Log-covariance in the sub-bands :data:`COV_BANDS_HZ` (which skip the 50/60 Hz mains
+            range) and of the first and second half of the window (5 x 36 values).
+        emg_eigen: Sorted eigenvalue shares of the trace-normalised covariance (rotation-invariant, 8 values).
+        exclude_mains: Leave 45-70 Hz (50 and 60 Hz mains hum, a recording-setup cue) out of the spectral
+            shares and the median frequency.
         highpass_rows: Moving-average length (rows) subtracted from the EMG; 9 rows at about
             225 rows/s is a high-pass near 25 Hz.
         rows_per_second: Nominal rate used to place the spectral bands.
@@ -62,12 +71,22 @@ class FeatureConfig:
     imu: bool = True
     emg_cov: bool = False
     emg_cov_low: bool = False
+    emg_cov_bands: bool = False
+    emg_eigen: bool = False
+    exclude_mains: bool = False
     highpass_rows: int = 9
     rows_per_second: float = 225.0
 
     def __post_init__(self) -> None:
         if not (
-            self.emg_amplitude or self.emg_pattern or self.emg_time or self.imu or self.emg_cov or self.emg_cov_low
+            self.emg_amplitude
+            or self.emg_pattern
+            or self.emg_time
+            or self.imu
+            or self.emg_cov
+            or self.emg_cov_low
+            or self.emg_cov_bands
+            or self.emg_eigen
         ):
             raise ConfigError("FeatureConfig enables no feature group")
         if self.highpass_rows < 1 or self.rows_per_second <= 0:
@@ -106,10 +125,12 @@ def _crossings(x: np.ndarray, threshold: np.ndarray) -> tuple[np.ndarray, np.nda
     return zc, ssc
 
 
-def _band_shares(x: np.ndarray, rate: float) -> tuple[np.ndarray, np.ndarray]:
-    """Relative power per band and median frequency, per channel."""
+def _band_shares(x: np.ndarray, rate: float, exclude_mains: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Relative power per band and median frequency, per channel (optionally without the mains range)."""
     spec = np.abs(np.fft.rfft(x * np.hanning(x.shape[0])[:, None], axis=0)) ** 2
     freqs = np.fft.rfftfreq(x.shape[0], d=1.0 / rate)
+    if exclude_mains:
+        spec[(freqs >= _MAINS_HZ[0]) & (freqs < _MAINS_HZ[1])] = 0.0
     total = spec.sum(axis=0) + _EPS
     shares = [spec[(freqs >= lo) & (freqs < hi)].sum(axis=0) / total for lo, hi in _BANDS_HZ]
     cum = np.cumsum(spec, axis=0) / total
@@ -150,6 +171,11 @@ def feature_names(config: FeatureConfig) -> list[str]:
         names += [f"emg_logcov_{a}_{b}" for a, b in _upper_pairs(EMG_CHANNELS)]
     if config.emg_cov_low:
         names += [f"emg_logcov_low_{a}_{b}" for a, b in _upper_pairs(EMG_CHANNELS)]
+    if config.emg_cov_bands:
+        parts = [f"band{lo:g}-{hi:g}" for lo, hi in COV_BANDS_HZ] + ["half1", "half2"]
+        names += [f"emg_logcov_{p}_{a}_{b}" for p in parts for a, b in _upper_pairs(EMG_CHANNELS)]
+    if config.emg_eigen:
+        names += [f"emg_eigshare_{i}" for i in range(_N_EMG)]
     return names
 
 
@@ -173,6 +199,20 @@ def log_covariance(x: np.ndarray, shrinkage: float = 0.01) -> np.ndarray:
     iu = np.triu_indices(c.shape[0])
     scale = np.where(iu[0] == iu[1], 1.0, np.sqrt(2.0))
     return logm[iu] * scale
+
+
+def band_pass(x: np.ndarray, rate: float, low: float, high: float) -> np.ndarray:
+    """Zero-phase FFT band-pass of ``(n, c)`` rows: keeps ``low <= f < high`` Hz."""
+    spec = np.fft.rfft(x, axis=0)
+    freqs = np.fft.rfftfreq(x.shape[0], d=1.0 / rate)
+    spec[(freqs < low) | (freqs >= high)] = 0.0
+    return np.fft.irfft(spec, n=x.shape[0], axis=0)
+
+
+def eigen_shares(x: np.ndarray) -> np.ndarray:
+    """Eigenvalues of the channel covariance, sorted descending, as shares of their sum."""
+    w = np.clip(np.linalg.eigvalsh(np.cov(x.T)), 0.0, None)[::-1]
+    return w / (w.sum() + _EPS)
 
 
 def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
@@ -203,7 +243,7 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
         corr = np.nan_to_num(corr)[np.triu_indices(_N_EMG, k=1)]
         zc, ssc = _crossings(hp, 0.1 * rms)
         mobility, complexity = _hjorth(hp)
-        bands, median_freq = _band_shares(hp, config.rows_per_second)
+        bands, median_freq = _band_shares(hp, config.rows_per_second, config.exclude_mains)
         out += [share, log_rms - log_rms.mean(), corr, zc, ssc, mobility, complexity, median_freq, bands]
     if config.emg_time:
         q = _quarter_rms(hp)
@@ -231,6 +271,14 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
         out.append(log_covariance(hp))
     if config.emg_cov_low:
         out.append(log_covariance(low - low.mean(axis=0)))
+    if config.emg_cov_bands:
+        centred_emg = emg - emg.mean(axis=0)
+        for lo, hi in COV_BANDS_HZ:
+            out.append(log_covariance(band_pass(centred_emg, config.rows_per_second, lo, hi)))
+        half = hp.shape[0] // 2
+        out += [log_covariance(hp[:half]), log_covariance(hp[half:])]
+    if config.emg_eigen:
+        out.append(eigen_shares(hp))
     return np.concatenate(out).astype(np.float32)
 
 

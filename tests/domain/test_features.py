@@ -18,6 +18,7 @@ def test_names_match_vector_for_every_group_combination():
         FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False),
         FeatureConfig(emg_cov=True),
         FeatureConfig(emg_cov=True, emg_cov_low=True),
+        FeatureConfig(emg_cov_bands=True, emg_eigen=True, exclude_mains=True),
     ):
         assert window_features(_window(), config).shape == (len(feature_names(config)),)
 
@@ -48,3 +49,17 @@ def test_standardise_within_groups():
 def test_log_covariance_ignores_gain():
     config = FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False, imu=False, emg_cov=True)
     assert np.allclose(window_features(_window(1.0), config), window_features(_window(5.0), config), atol=1e-4)
+
+
+def test_band_features_ignore_gain_and_band_pass_keeps_band():
+    config = FeatureConfig(
+        emg_amplitude=False, emg_pattern=False, emg_time=False, imu=False, emg_cov_bands=True, emg_eigen=True
+    )
+    assert np.allclose(window_features(_window(1.0), config), window_features(_window(3.0), config), atol=1e-4)
+    from aura.domain.features import band_pass
+
+    n, rate = 450, 225.0
+    t = np.arange(n) / rate
+    x = (np.sin(2 * np.pi * 20 * t) + np.sin(2 * np.pi * 80 * t))[:, None]
+    y = band_pass(x, rate, 10, 30)
+    assert np.allclose(y[:, 0], np.sin(2 * np.pi * 20 * t), atol=1e-6)

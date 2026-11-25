@@ -53,9 +53,11 @@ No amplitude features (log RMS, MAV, waveform length) are used: they depend on t
 ## 6. Environment, hardware and time
 
 - Python 3.12; pinned packages in `requirements.txt`.
-- Measured on an Apple M3 Max, 4 CPU threads, shared machine: training on all 28 sessions
-  (~8,400 windows × 5 copies) takes minutes; prediction of 348 windows a few seconds.
-  To be re-measured on a quiet machine before delivery.
+- Measured 2026-11-25 on an Apple M3 Max, 4 CPU threads, on a shared busy machine: training on all 28
+  sessions (8,395 windows, ×5 with the gain copies, 3 boosters) took 299 s including feature
+  extraction; prediction of the 348 test windows from the saved weights took 0.6 s (under 2 ms a window).
+  The saved model is 12 MB (`models/bag-gain4-noamp/`, three LightGBM text files and `config.json`).
+- Reproducibility: `predict` from the saved weights reproduces the submitted file exactly (checked).
 - No GPU needed.
 
 ## 7. Third-party components and licences

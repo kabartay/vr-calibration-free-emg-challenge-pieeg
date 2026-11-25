@@ -71,6 +71,10 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-gain4-rot` | bag-bands-gain4 + EMG channels rotated by -1 and +1 | c5 | 0.5 | 0.6303 | | | -0.016: rejected; the band sits consistently |
 | `bag-gain4-shape` | bag-bands-gain4 + activity-shape features (|x|/RMS percentiles, envelope attack/decay, quarter ZC) | c5 | 0.5 | 0.6416 | | | -0.005, CI [-0.016, +0.007]; pinch 0.37 -> 0.33; rejected |
 | **`bag-gain4-noamp`** | bag-bands-gain4 without the EMG amplitude group | c5 | 0.5 | **0.6509** | | | +0.005 vs gain4, CI [-0.010, +0.020]; **current model** (gain copies already scramble amplitude) |
+| `bag-gain4-noamp-notime` | noamp without the time-profile group | c5 | 0.5 | 0.6489 | | | -0.002: keep the group |
+| `bag-gain4-noamp-c7` | noamp | c7 | 0.5 | 0.6424 | | | -0.009: extra crops do not stack with gain copies |
+| `bag-gain6-noamp` | noamp, 6 gain copies | c5 | 0.5 | 0.6468 | | | -0.004, CI [-0.014, +0.006] |
+| `bag-gain4-noamp-rc` | noamp, covariances recentred per recording (per-file, not live-capable) | c5 | 0.5 | 0.6552 | | | +0.004, CI [-0.020, +0.027], 17/28 sessions lose; pinch 0.37 -> 0.30; not adopted (DESIGN 5.12) |
 | `bag-gain4-r800` | bag-bands-gain4, 800 rounds | c5 | 0.5 | 0.6429 | | | -0.003: no gain |
 | `bag5-gain6` | bag-bands-gain4 with 5 boosters and 6 gain copies | c5 | 0.5 | 0.6447 | | | -0.001, CI [-0.010, +0.006]: saturated |
 | `bag-bands-gain-c7` | gain + 7 crops | c7 | 0.5 | 0.6390 | | | does not stack |
@@ -226,6 +230,16 @@ three separate seeds (`bag-bands` 0.6346 = mean of three runs). On that base:
   group on top of the gain copies gave 0.6509 (CV) and 0.610 (public LB): the copies make absolute
   amplitude unreliable, and the model is better without it. It became the current model (owner's
   standing instruction: submit what beats `bag-bands-gain4`).
+
+### 5.12 Recording-level recentring does not pay (2026-11-25)
+
+arsen123's notebook (CV 0.74, LB 0.827) relies on per-file gain scaling, covariance recentring, rank
+normalisation and neighbour smoothing, with no ablation without them. We measured the main one,
+Riemannian recentring of every covariance on its recording's log-Euclidean mean (`aura/domain/alignment.py`):
+0.6552 vs 0.6509, +0.004 with a 95% interval of [-0.020, +0.027] and 17 of 28 sessions losing. Combined
+with the need to disclose it and its failure in the single-window live check, it is not adopted. Our
+earlier per-file feature z-scoring (`lgbm-groupz`) also gave nothing, so per-file normalisation is not
+where the notebook's margin comes from for our features.
 
 ## 6. Ideas not yet tried
 

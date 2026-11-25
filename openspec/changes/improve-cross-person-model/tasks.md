@@ -54,3 +54,9 @@
 - [x] 10.2 Activity-shape features for pinch: 0.6416 (-0.005), rejected (MEASURED, `bag-gain4-shape`)
 - [x] 10.3 Bigger bag (5 boosters, 6 gain copies): 0.6447 (-0.001), no gain (MEASURED, `bag5-gain6`)
 - [x] 10.4 Gain copies without the EMG amplitude group: CV 0.6509, public LB 0.610; adopted and submitted (MEASURED, `bag-gain4-noamp`). 800 rounds 0.6429, rejected
+
+## 11. Last ablations (2026-11-25)
+
+- [x] 11.1 noamp without time profile 0.6489, noamp + 7 crops 0.6424, 6 gain copies 0.6468: none beat 0.6509 (MEASURED)
+- [x] 11.2 Covariance recentring per recording 0.6552 (+0.004, CI [-0.020, +0.027], 17/28 lose): not adopted; per-file and not live-capable (MEASURED, DESIGN 5.12)
+- [x] 11.3 Saved-model path (`train`, `predict`, `GesturePredictor`) and SOLUTION.md draft

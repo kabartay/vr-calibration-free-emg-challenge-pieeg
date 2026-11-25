@@ -153,6 +153,17 @@ PRESETS: Final[dict[str, Preset]] = {
     "bag5-gain6": LgbmPreset(
         {"features": _BANDS, "n_seeds": 5, "gain_copies": 6}, "bag-bands-gain4 with 5 boosters and 6 gain copies"
     ),
+    "bag-gain4-noamp": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+        },
+        "bag-bands-gain4 without the EMG amplitude group",
+    ),
+    "bag-gain4-r800": LgbmPreset(
+        {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rounds": 800}, "bag-bands-gain4 with 800 rounds"
+    ),
     "bag-gain4-rot": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rotations": (-1, 1)},
         "bag-bands-gain4 + copies with the EMG channels rotated by -1 and +1",

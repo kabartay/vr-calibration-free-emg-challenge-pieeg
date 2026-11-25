@@ -19,6 +19,7 @@ def test_names_match_vector_for_every_group_combination():
         FeatureConfig(emg_cov=True),
         FeatureConfig(emg_cov=True, emg_cov_low=True),
         FeatureConfig(emg_cov_bands=True, emg_eigen=True, exclude_mains=True),
+        FeatureConfig(emg_shape=True),
     ):
         assert window_features(_window(), config).shape == (len(feature_names(config)),)
 
@@ -63,3 +64,8 @@ def test_band_features_ignore_gain_and_band_pass_keeps_band():
     x = (np.sin(2 * np.pi * 20 * t) + np.sin(2 * np.pi * 80 * t))[:, None]
     y = band_pass(x, rate, 10, 30)
     assert np.allclose(y[:, 0], np.sin(2 * np.pi * 20 * t), atol=1e-6)
+
+
+def test_shape_features_ignore_gain():
+    config = FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False, imu=False, emg_shape=True)
+    assert np.allclose(window_features(_window(1.0), config), window_features(_window(4.0), config), atol=1e-4)

@@ -37,6 +37,8 @@ _EPS: Final[float] = 1e-6
 _BANDS_HZ: Final[tuple[tuple[float, float], ...]] = ((0, 10), (10, 25), (25, 45), (45, 70), (70, 125))
 _QUARTERS: Final[int] = 4
 _MAINS_HZ: Final[tuple[float, float]] = (45.0, 70.0)
+_PERCENTILES: Final[tuple[int, ...]] = (10, 25, 50, 75, 90)
+_ENVELOPE_ROWS: Final[int] = 25  # about 0.11 s at 225 rows/s
 
 COV_BANDS_HZ: Final[tuple[tuple[float, float], ...]] = ((10, 30), (30, 45), (70, 112))
 """Sub-bands of the band covariances; 45-70 Hz is skipped because it holds 50/60 Hz mains hum."""
@@ -57,6 +59,8 @@ class FeatureConfig:
             about 25 Hz), which carries movement and slow muscle activity.
         emg_cov_bands: Log-covariance in the sub-bands :data:`COV_BANDS_HZ` (which skip the 50/60 Hz mains
             range) and of the first and second half of the window (5 x 36 values).
+        emg_shape: Shape of the activity, aimed at brief, light gestures such as pinch: percentiles of
+            |x|/RMS per channel, and the attack/peak/decay of the smoothed envelope (13 + 40 values).
         emg_eigen: Sorted eigenvalue shares of the trace-normalised covariance (rotation-invariant, 8 values).
         exclude_mains: Leave 45-70 Hz (50 and 60 Hz mains hum, a recording-setup cue) out of the spectral
             shares and the median frequency.
@@ -73,6 +77,7 @@ class FeatureConfig:
     emg_cov_low: bool = False
     emg_cov_bands: bool = False
     emg_eigen: bool = False
+    emg_shape: bool = False
     exclude_mains: bool = False
     highpass_rows: int = 9
     rows_per_second: float = 225.0
@@ -87,6 +92,7 @@ class FeatureConfig:
             or self.emg_cov_low
             or self.emg_cov_bands
             or self.emg_eigen
+            or self.emg_shape
         ):
             raise ConfigError("FeatureConfig enables no feature group")
         if self.highpass_rows < 1 or self.rows_per_second <= 0:
@@ -176,6 +182,13 @@ def feature_names(config: FeatureConfig) -> list[str]:
         names += [f"emg_logcov_{p}_{a}_{b}" for p in parts for a, b in _upper_pairs(EMG_CHANNELS)]
     if config.emg_eigen:
         names += [f"emg_eigshare_{i}" for i in range(_N_EMG)]
+    if config.emg_shape:
+        names += [f"emg_absp{q}_{c}" for q in _PERCENTILES for c in EMG_CHANNELS]
+        names += [
+            "env_peak_pos", "env_peak_to_mean", "env_cv", "env_rise", "env_decay", "env_min_to_mean",
+            "env_above_half", "env_slope",
+        ]  # fmt: skip
+        names += [f"env_zc_q{q}_rel" for q in range(_QUARTERS)] + ["env_peak_channel_share"]
     return names
 
 
@@ -213,6 +226,28 @@ def eigen_shares(x: np.ndarray) -> np.ndarray:
     """Eigenvalues of the channel covariance, sorted descending, as shares of their sum."""
     w = np.clip(np.linalg.eigvalsh(np.cov(x.T)), 0.0, None)[::-1]
     return w / (w.sum() + _EPS)
+
+
+def shape_features(hp: np.ndarray) -> np.ndarray:
+    """Amplitude-free shape of a high-passed ``(n, 8)`` window (see ``FeatureConfig.emg_shape``)."""
+    rms = np.sqrt(np.mean(hp**2, axis=0)) + _EPS
+    absp = (np.percentile(np.abs(hp), _PERCENTILES, axis=0) / rms).ravel()
+    env = np.sqrt(moving_average((hp**2).mean(axis=1, keepdims=True), _ENVELOPE_ROWS)[:, 0] + _EPS)
+    mean, peak = env.mean() + _EPS, env.max() + _EPS
+    n = len(env)
+    k = max(n // 4, 1)
+    pos = int(env.argmax())
+    slope = np.polyfit(np.linspace(0, 1, n), env / mean, 1)[0] if n > 2 else 0.0
+    parts = np.array_split(hp, _QUARTERS, axis=0)
+    zc = np.array([((p[:-1] * p[1:]) < 0).mean() if len(p) > 1 else 0.0 for p in parts])
+    zc_rel = zc / (zc.mean() + _EPS)
+    peak_rows = hp[max(pos - _ENVELOPE_ROWS, 0) : pos + _ENVELOPE_ROWS]
+    peak_rms = np.sqrt(np.mean(peak_rows**2, axis=0)) + _EPS
+    env_stats = np.array([
+        pos / max(n - 1, 1), peak / mean, env.std() / mean, (peak - env[:k].mean()) / peak,
+        (peak - env[-k:].mean()) / peak, env.min() / mean, float((env > peak / 2).mean()), slope,
+    ])  # fmt: skip
+    return np.concatenate([absp, env_stats, zc_rel, [peak_rms.max() / peak_rms.sum()]])
 
 
 def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
@@ -279,6 +314,8 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
         out += [log_covariance(hp[:half]), log_covariance(hp[half:])]
     if config.emg_eigen:
         out.append(eigen_shares(hp))
+    if config.emg_shape:
+        out.append(shape_features(hp))
     return np.concatenate(out).astype(np.float32)
 
 

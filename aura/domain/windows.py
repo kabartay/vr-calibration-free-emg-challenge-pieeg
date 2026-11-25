@@ -276,3 +276,11 @@ def with_emg_gains(window: Window, gains: np.ndarray) -> Window:
     if gains.shape != (len(EMG_CHANNELS),) or (gains <= 0).any():
         raise DataError(f"gains must be {len(EMG_CHANNELS)} positive values; got {gains}")
     return Window(emg=window.emg * gains[None, :], imu=window.imu, t=window.t)
+
+
+def with_emg_rotation(window: Window, shift: int) -> Window:
+    """A copy of ``window`` with the EMG channels rotated by ``shift`` places (``np.roll`` on channels).
+
+    Models an armband worn rotated by one electrode on a new wearer; used to augment training windows.
+    """
+    return Window(emg=np.roll(window.emg, shift, axis=1), imu=window.imu, t=window.t)

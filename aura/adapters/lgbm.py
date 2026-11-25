@@ -20,7 +20,7 @@ from aura.adapters.feature_cache import SHARED_CACHE, FeatureCache
 from aura.domain.errors import ConfigError, NotFittedError
 from aura.domain.features import FeatureConfig, standardise_within_groups
 from aura.domain.labels import N_CLASSES
-from aura.domain.windows import EMG_CHANNELS, Window, WindowSet, with_emg_gains
+from aura.domain.windows import EMG_CHANNELS, Window, WindowSet, with_emg_gains, with_emg_rotation
 
 
 def _default_params() -> dict[str, Any]:
@@ -55,6 +55,7 @@ class LgbmConfig:
             CV score moves by about 0.01 between seeds (DESIGN 5.10), so 3 makes comparisons steadier.
         gain_copies: Extra copies of every training window with random per-channel EMG gains.
         gain_jitter: Standard deviation of the log gain (0.3: most gains within x0.55-1.8).
+        rotations: Extra copies of every training window with the EMG channels rotated by each shift.
 
     Raises:
         ConfigError: If a count is not positive or ``gain_jitter`` is negative.
@@ -68,6 +69,7 @@ class LgbmConfig:
     n_seeds: int = 1
     gain_copies: int = 0
     gain_jitter: float = 0.3
+    rotations: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if self.rounds < 1 or self.n_seeds < 1 or self.gain_copies < 0 or self.gain_jitter < 0:
@@ -78,7 +80,9 @@ class LgbmConfig:
 
 
 class GainAugmenter:
-    """Per-channel gain copies of training windows, identical across folds and processes.
+    """Per-channel gain copies (and optional channel rotations) of training windows.
+
+    Copies are identical across folds and processes.
 
     The gains of a window depend only on its id and the copy index (CRC32 seed), and the copies are kept
     per original window (weak keys), so every fold reuses the same copy objects and their cached features.
@@ -88,14 +92,16 @@ class GainAugmenter:
         jitter: Standard deviation of the log gain.
     """
 
-    def __init__(self, copies: int, jitter: float) -> None:
+    def __init__(self, copies: int, jitter: float, rotations: tuple[int, ...] = ()) -> None:
         self.copies = copies
         self.jitter = jitter
+        self.rotations = rotations
         self._store: weakref.WeakKeyDictionary[Window, list[Window]] = weakref.WeakKeyDictionary()
+        self._rotated: weakref.WeakKeyDictionary[Window, dict[int, Window]] = weakref.WeakKeyDictionary()
 
     def augment(self, train: WindowSet) -> WindowSet:
-        """``train`` followed by its gain copies (labels and groups repeated)."""
-        if self.copies == 0:
+        """``train`` followed by its gain copies, then its rotated copies (labels and groups repeated)."""
+        if self.copies == 0 and not self.rotations:
             return train
         labels = train.require_labels()
         windows, ids, groups, ys = list(train.windows), list(train.ids), [train.groups], [labels]
@@ -103,6 +109,15 @@ class GainAugmenter:
             for w, wid in zip(train.windows, train.ids, strict=True):
                 windows.append(self._copy(w, wid, k))
                 ids.append(f"{wid}#g{k}")
+            groups.append(train.groups)
+            ys.append(labels)
+        for shift in self.rotations:
+            for w, wid in zip(train.windows, train.ids, strict=True):
+                rotated = self._rotated.setdefault(w, {})
+                if shift not in rotated:
+                    rotated[shift] = with_emg_rotation(w, shift)
+                windows.append(rotated[shift])
+                ids.append(f"{wid}#r{shift}")
             groups.append(train.groups)
             ys.append(labels)
         return WindowSet(windows=windows, ids=ids, groups=np.concatenate(groups), labels=np.concatenate(ys))
@@ -116,12 +131,13 @@ class GainAugmenter:
         return copies[k]
 
 
-_AUGMENTERS: dict[tuple[int, float], GainAugmenter] = {}
+_AUGMENTERS: dict[tuple[int, float, tuple[int, ...]], GainAugmenter] = {}
 
 
-def _augmenter(copies: int, jitter: float) -> GainAugmenter:
+def _augmenter(copies: int, jitter: float, rotations: tuple[int, ...]) -> GainAugmenter:
     """Process-wide augmenter per setting, so folds share copies."""
-    return _AUGMENTERS.setdefault((copies, jitter), GainAugmenter(copies, jitter))
+    key = (copies, jitter, rotations)
+    return _AUGMENTERS.setdefault(key, GainAugmenter(copies, jitter, rotations))
 
 
 class LgbmClassifier:
@@ -153,7 +169,7 @@ class LgbmClassifier:
             DataError: If ``train`` is unlabelled or empty.
         """
         cfg = self.config
-        train = _augmenter(cfg.gain_copies, cfg.gain_jitter).augment(train)
+        train = _augmenter(cfg.gain_copies, cfg.gain_jitter, cfg.rotations).augment(train)
         y = train.require_labels()
         x = self._matrix(train)
         weight = None

@@ -150,6 +150,14 @@ PRESETS: Final[dict[str, Preset]] = {
     "bag-bands-gain05": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 2, "gain_jitter": 0.5}, "bag-bands-gain, log-gain sd 0.5"
     ),
+    "bag-gain4-rot": LgbmPreset(
+        {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rotations": (-1, 1)},
+        "bag-bands-gain4 + copies with the EMG channels rotated by -1 and +1",
+    ),
+    "bag-gain4-shape": LgbmPreset(
+        {"features": FeatureConfig(emg_cov=True, emg_cov_bands=True, emg_shape=True), "n_seeds": 3, "gain_copies": 4},
+        "bag-bands-gain4 + activity-shape features (pinch)",
+    ),
     "et-cov": SklearnPreset(
         {"learner": "extra_trees", "features": FeatureConfig(emg_cov=True)}, "ExtraTrees, lgbm-cov features"
     ),

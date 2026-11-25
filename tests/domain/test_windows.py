@@ -51,3 +51,11 @@ def test_subset_by_mask_and_index():
                    segments=np.arange(4), positions=np.zeros(4))  # fmt: skip
     assert ws.subset(np.array([True, False, True, False])).ids == ["a", "c"]
     assert ws.subset(np.array([3])).labels.tolist() == [3]
+
+
+def test_rotation_rolls_emg_only():
+    from aura.domain.windows import with_emg_rotation
+
+    w = Window(np.tile(np.arange(8.0), (5, 1)), np.ones((5, 6)), np.arange(5.0))
+    r = with_emg_rotation(w, 1)
+    assert r.emg[0].tolist() == [7, 0, 1, 2, 3, 4, 5, 6] and np.array_equal(r.imu, w.imu)

@@ -229,6 +229,7 @@ three separate seeds (`bag-bands` 0.6346 = mean of three runs). On that base:
 |---|---|---|---|---|
 | 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
 | 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced: **prohibited** by the host FAQ; never a final pick |
+| 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | **0.588** | best legitimate public score; band covariances, 3-booster bag, 4 gain copies, arg-max |
 | 2026-11-25 | `lgbm-bands-x3.csv` | 0.635 | 0.542 | band covariances, 3 seeds, arg-max; -0.021 vs `lgbm-cov.csv` on the public LB despite +0.018 in CV |
 
 The public split is small (at most 288 scored actions after the overlap exclusion, likely a fraction of

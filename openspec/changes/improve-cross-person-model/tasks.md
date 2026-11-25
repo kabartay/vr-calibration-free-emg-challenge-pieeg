@@ -46,4 +46,4 @@
 - [x] 9.1 Booster bagging inside the model (`n_seeds`): `bag-bands` 0.6346 = mean of 3 seed runs (MEASURED)
 - [x] 9.2 Gain augmentation: 2 copies 0.6449, 4 copies 0.6461 (+0.030 vs `lgbm-cov-x3`, CI [+0.0004, +0.058]), adopted (MEASURED)
 - [x] 9.3 Regularised trees 0.6316, 7 crops 0.6436, gain + 7 crops 0.6390, CNN v2 0.5034 (MEASURED)
-- [ ] 9.4 Owner: submit `submissions/bag-bands-gain4.csv`?
+- [x] 9.4 Submitted 2026-11-25 (owner): public LB 0.588, best legitimate score (MEASURED)

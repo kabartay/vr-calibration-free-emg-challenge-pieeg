@@ -68,7 +68,7 @@ Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DA
 | LightGBM, centre-heavy crops | 0.588 | |
 | + log-covariance features (`lgbm-cov`) | 0.617 | 0.563 |
 | + sub-band covariances, 3 seeds (`lgbm-bands-x3`) | 0.635 | 0.542 |
-| **+ per-channel gain augmentation, 3-booster bag (`bag-bands-gain4`)** | **0.646** | |
+| **+ per-channel gain augmentation, 3-booster bag (`bag-bands-gain4`)** | **0.646** | **0.588** |
 | `lgbm-cov`, rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 |
 | 1-D CNN | 0.482 | |
 

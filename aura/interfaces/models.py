@@ -91,6 +91,15 @@ class SklearnPreset(Preset):
 
 
 _BANDS = FeatureConfig(emg_cov=True, emg_cov_bands=True)
+_LGBM_BASE: Final[dict[str, Any]] = {
+    "objective": "multiclass",
+    "num_class": 6,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "num_threads": 4,
+    "verbose": -1,
+    "seed": 0,
+}
 _FULL = FeatureConfig(emg_cov=True, emg_cov_bands=True, emg_eigen=True, exclude_mains=True)
 
 PRESETS: Final[dict[str, Preset]] = {
@@ -113,6 +122,28 @@ PRESETS: Final[dict[str, Preset]] = {
     ),
     "lgbm-eigen": LgbmPreset({"features": FeatureConfig(emg_cov=True, emg_eigen=True)}, "lgbm-cov + eigen shares"),
     "lgbm-full": LgbmPreset({"features": _FULL}, "bands + eigen shares + mains-free spectra"),
+    # 3-booster bags on the band features (steadier comparisons; DESIGN 5.11)
+    "bag-bands": LgbmPreset({"features": _BANDS, "n_seeds": 3}, "lgbm-bands, 3 boosters averaged"),
+    "bag-bands-reg": LgbmPreset(
+        {
+            "features": _BANDS,
+            "n_seeds": 3,
+            "rounds": 900,
+            "params": {
+                **_LGBM_BASE,
+                "learning_rate": 0.02,
+                "num_leaves": 7,
+                "min_data_in_leaf": 40,
+                "feature_fraction": 0.3,
+                "lambda_l2": 5.0,
+            },
+        },
+        "bag-bands with shallower, more regularised trees",
+    ),
+    "bag-bands-gain": LgbmPreset(
+        {"features": _BANDS, "n_seeds": 3, "gain_copies": 2, "gain_jitter": 0.3},
+        "bag-bands + 2 per-channel gain copies of each training window",
+    ),
     "et-cov": SklearnPreset(
         {"learner": "extra_trees", "features": FeatureConfig(emg_cov=True)}, "ExtraTrees, lgbm-cov features"
     ),
@@ -122,6 +153,18 @@ PRESETS: Final[dict[str, Preset]] = {
     "cnn": CnnPreset(description="residual 1-D CNN, EMG + IMU"),
     "cnn-shift1": CnnPreset({"channel_shift": 1}, "CNN with random rotation of the EMG channels by one"),
     "cnn-emg": CnnPreset({"use_imu": False}, "CNN on EMG only"),
+    "cnn-v2": CnnPreset(
+        {
+            "channel_shift": 1,
+            "gain_jitter": 0.35,
+            "time_warp": 0.15,
+            "channel_dropout": 0.35,
+            "noise": 0.05,
+            "adversarial": 0.08,
+            "epochs": 60,
+        },
+        "CNN with the notebooks' augmentation set, subject-adversarial head, 60 epochs",
+    ),
 }
 
 

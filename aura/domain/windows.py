@@ -262,3 +262,17 @@ def resample(x: np.ndarray, length: int) -> np.ndarray:
     src = np.linspace(0.0, 1.0, n)
     dst = np.linspace(0.0, 1.0, length)
     return np.stack([np.interp(dst, src, x[:, c]) for c in range(x.shape[1])], axis=1).astype(np.float32)
+
+
+def with_emg_gains(window: Window, gains: np.ndarray) -> Window:
+    """A copy of ``window`` with each EMG channel multiplied by its gain (IMU and ``t`` unchanged).
+
+    Models a different electrode contact or skin impedance per channel, the main way a new wearer's
+    EMG differs at equal effort; used to augment training windows.
+
+    Raises:
+        DataError: If ``gains`` is not one positive value per EMG channel.
+    """
+    if gains.shape != (len(EMG_CHANNELS),) or (gains <= 0).any():
+        raise DataError(f"gains must be {len(EMG_CHANNELS)} positive values; got {gains}")
+    return Window(emg=window.emg * gains[None, :], imu=window.imu, t=window.t)

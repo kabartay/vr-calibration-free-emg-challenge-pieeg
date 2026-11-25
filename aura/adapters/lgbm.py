@@ -1,12 +1,15 @@
 """LightGBM on the hand-crafted window features.
 
 Contents:
-    LgbmConfig: Booster and preprocessing settings.
+    LgbmConfig: Booster, bagging, augmentation and preprocessing settings.
+    GainAugmenter: Deterministic per-channel gain copies of training windows.
     LgbmClassifier: The :class:`aura.application.ports.Classifier`.
 """
 
 from __future__ import annotations
 
+import weakref
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,7 +20,7 @@ from aura.adapters.feature_cache import SHARED_CACHE, FeatureCache
 from aura.domain.errors import ConfigError, NotFittedError
 from aura.domain.features import FeatureConfig, standardise_within_groups
 from aura.domain.labels import N_CLASSES
-from aura.domain.windows import WindowSet
+from aura.domain.windows import EMG_CHANNELS, Window, WindowSet, with_emg_gains
 
 
 def _default_params() -> dict[str, Any]:
@@ -48,9 +51,13 @@ class LgbmConfig:
         balanced: Weight classes inversely to their frequency, so the arg-max suits macro F1.
         params: LightGBM parameters (``num_threads`` 4: the machine is shared).
         rounds: Boosting rounds.
+        n_seeds: Boosters trained with seeds ``seed .. seed + n_seeds - 1`` and averaged. One booster's
+            CV score moves by about 0.01 between seeds (DESIGN 5.10), so 3 makes comparisons steadier.
+        gain_copies: Extra copies of every training window with random per-channel EMG gains.
+        gain_jitter: Standard deviation of the log gain (0.3: most gains within x0.55-1.8).
 
     Raises:
-        ConfigError: If ``rounds`` is not positive.
+        ConfigError: If a count is not positive or ``gain_jitter`` is negative.
     """
 
     features: FeatureConfig = field(default_factory=FeatureConfig)
@@ -58,10 +65,63 @@ class LgbmConfig:
     balanced: bool = True
     params: dict[str, Any] = field(default_factory=_default_params)
     rounds: int = 400
+    n_seeds: int = 1
+    gain_copies: int = 0
+    gain_jitter: float = 0.3
 
     def __post_init__(self) -> None:
-        if self.rounds < 1:
-            raise ConfigError(f"rounds must be positive; got {self.rounds}")
+        if self.rounds < 1 or self.n_seeds < 1 or self.gain_copies < 0 or self.gain_jitter < 0:
+            raise ConfigError(
+                f"rounds and n_seeds must be >= 1, gain_copies >= 0, gain_jitter >= 0; got {self.rounds}, "
+                f"{self.n_seeds}, {self.gain_copies}, {self.gain_jitter}"
+            )
+
+
+class GainAugmenter:
+    """Per-channel gain copies of training windows, identical across folds and processes.
+
+    The gains of a window depend only on its id and the copy index (CRC32 seed), and the copies are kept
+    per original window (weak keys), so every fold reuses the same copy objects and their cached features.
+
+    Args:
+        copies: Copies per window.
+        jitter: Standard deviation of the log gain.
+    """
+
+    def __init__(self, copies: int, jitter: float) -> None:
+        self.copies = copies
+        self.jitter = jitter
+        self._store: weakref.WeakKeyDictionary[Window, list[Window]] = weakref.WeakKeyDictionary()
+
+    def augment(self, train: WindowSet) -> WindowSet:
+        """``train`` followed by its gain copies (labels and groups repeated)."""
+        if self.copies == 0:
+            return train
+        labels = train.require_labels()
+        windows, ids, groups, ys = list(train.windows), list(train.ids), [train.groups], [labels]
+        for k in range(self.copies):
+            for w, wid in zip(train.windows, train.ids, strict=True):
+                windows.append(self._copy(w, wid, k))
+                ids.append(f"{wid}#g{k}")
+            groups.append(train.groups)
+            ys.append(labels)
+        return WindowSet(windows=windows, ids=ids, groups=np.concatenate(groups), labels=np.concatenate(ys))
+
+    def _copy(self, window: Window, window_id: str, k: int) -> Window:
+        copies = self._store.setdefault(window, [])
+        while len(copies) <= k:
+            rng = np.random.default_rng(zlib.crc32(f"{window_id}#{len(copies)}".encode()))
+            gains = np.exp(rng.normal(0.0, self.jitter, len(EMG_CHANNELS)))
+            copies.append(with_emg_gains(window, gains))
+        return copies[k]
+
+
+_AUGMENTERS: dict[tuple[int, float], GainAugmenter] = {}
+
+
+def _augmenter(copies: int, jitter: float) -> GainAugmenter:
+    """Process-wide augmenter per setting, so folds share copies."""
+    return _AUGMENTERS.setdefault((copies, jitter), GainAugmenter(copies, jitter))
 
 
 class LgbmClassifier:
@@ -77,10 +137,10 @@ class LgbmClassifier:
         self.config = config or LgbmConfig()
         self.name = name
         self.cache = cache or SHARED_CACHE
-        self.booster: lgb.Booster | None = None
+        self.boosters: list[lgb.Booster] = []
 
     def __repr__(self) -> str:
-        return f"LgbmClassifier(name={self.name!r}, fitted={self.booster is not None})"
+        return f"LgbmClassifier(name={self.name!r}, boosters={len(self.boosters)})"
 
     def _matrix(self, windows: WindowSet) -> np.ndarray:
         x = self.cache.matrix(windows.windows, self.config.features)
@@ -92,14 +152,20 @@ class LgbmClassifier:
         Raises:
             DataError: If ``train`` is unlabelled or empty.
         """
+        cfg = self.config
+        train = _augmenter(cfg.gain_copies, cfg.gain_jitter).augment(train)
         y = train.require_labels()
         x = self._matrix(train)
         weight = None
-        if self.config.balanced:
+        if cfg.balanced:
             counts = np.bincount(y, minlength=N_CLASSES).astype(float)
             weight = (len(y) / (N_CLASSES * np.maximum(counts, 1)))[y]
-        data = lgb.Dataset(x, label=y, weight=weight)
-        self.booster = lgb.train(self.config.params, data, num_boost_round=self.config.rounds)
+        data = lgb.Dataset(x, label=y, weight=weight, free_raw_data=False)
+        base_seed = int(cfg.params.get("seed", 0))
+        self.boosters = [
+            lgb.train({**cfg.params, "seed": base_seed + i}, data, num_boost_round=cfg.rounds)
+            for i in range(cfg.n_seeds)
+        ]
 
     def predict_proba(self, windows: WindowSet) -> np.ndarray:
         """Class probabilities, ``(n, 6)``.
@@ -107,6 +173,7 @@ class LgbmClassifier:
         Raises:
             NotFittedError: If called before :meth:`fit`.
         """
-        if self.booster is None:
+        if not self.boosters:
             raise NotFittedError(f"{self.name}: call fit() before predict_proba()")
-        return np.asarray(self.booster.predict(self._matrix(windows)))
+        x = self._matrix(windows)
+        return np.mean([np.asarray(b.predict(x)) for b in self.boosters], axis=0)

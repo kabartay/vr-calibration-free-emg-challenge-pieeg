@@ -16,7 +16,7 @@ Contents:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import torch
@@ -51,6 +51,12 @@ class CnnConfig:
         channel_shift: Randomly rotate the eight EMG channels by up to this many places in training
             (an armband worn rotated); 0 turns it off.
         use_imu: Feed the six IMU channels.
+        time_warp: Maximum relative time stretch per batch in training (0.15 = x0.85-1.15); 0 is off.
+        channel_dropout: Probability that a training window has one random EMG channel zeroed.
+        noise: Gaussian noise added in training, relative to the (unit) signal scale.
+        adversarial: Final weight of a subject classifier trained through a gradient-reversal layer, so
+            the shared features carry as little wearer identity as possible (0 is off).
+        adversarial_warmup: Epochs over which that weight ramps up from 0.
         seed: Torch seed.
         device: ``"mps"``, ``"cuda"`` or ``"cpu"``; ``None`` picks the best available.
     """
@@ -66,6 +72,11 @@ class CnnConfig:
     gain_jitter: float = 0.2
     channel_shift: int = 0
     use_imu: bool = True
+    time_warp: float = 0.0
+    channel_dropout: float = 0.0
+    noise: float = 0.0
+    adversarial: float = 0.0
+    adversarial_warmup: int = 8
     seed: int = 0
     device: str | None = None
 
@@ -74,6 +85,13 @@ class CnnConfig:
             raise ConfigError(f"invalid CNN sizes: {self}")
         if not 0 <= self.channel_shift < _N_EMG or not 0 <= self.gain_jitter < 1:
             raise ConfigError(f"channel_shift must be in [0, 8) and gain_jitter in [0, 1): {self}")
+        if (
+            not 0 <= self.time_warp < 0.5
+            or not 0 <= self.channel_dropout <= 1
+            or self.noise < 0
+            or self.adversarial < 0
+        ):
+            raise ConfigError(f"invalid augmentation or adversarial settings: {self}")
 
 
 def window_tensor(window: Window, config: CnnConfig) -> tuple[np.ndarray, np.ndarray]:
@@ -114,8 +132,25 @@ class _Block(nn.Module):
         return self.act(self.body(x) + (x if self.skip is None else self.skip(x)))
 
 
+class _ReverseGradient(torch.autograd.Function):
+    """Identity forward, gradient multiplied by ``-weight`` backward (domain-adversarial training)."""
+
+    @staticmethod
+    def forward(ctx: Any, x: torch.Tensor, weight: float) -> torch.Tensor:
+        ctx.weight = weight
+        return x.view_as(x)
+
+    @staticmethod
+    def backward(ctx: Any, grad: torch.Tensor) -> tuple[torch.Tensor, None]:
+        return -ctx.weight * grad, None
+
+
 class GestureNet(nn.Module):
-    """Residual 1-D CNN with mean+max pooling, plus a branch for the per-channel log RMS."""
+    """Residual 1-D CNN with mean+max pooling, plus a branch for the per-channel log RMS.
+
+    ``embed`` gives the shared representation; ``head`` the gesture logits. An optional subject head is
+    attached by the classifier for adversarial training.
+    """
 
     def __init__(self, in_channels: int, width: int, dropout: float) -> None:
         super().__init__()
@@ -126,14 +161,19 @@ class GestureNet(nn.Module):
             _Block(width * 4, width * 4, 2),
         )
         self.level = nn.Sequential(nn.Linear(_N_EMG, 32), nn.GELU())
-        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(width * 8 + 32, N_CLASSES))
+        self.embed_dim = width * 8 + 32
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(self.embed_dim, N_CLASSES))
 
-    def forward(self, x: torch.Tensor, level: torch.Tensor) -> torch.Tensor:
-        """Logits ``(batch, 6)`` from signals ``(batch, channels, length)`` and log-RMS ``(batch, 8)``."""
+    def embed(self, x: torch.Tensor, level: torch.Tensor) -> torch.Tensor:
+        """Shared representation ``(batch, embed_dim)``."""
         h = self.features(x)
         pooled = torch.cat([h.mean(dim=2), h.amax(dim=2)], dim=1)
         lv = self.level(level - level.mean(dim=1, keepdim=True))
-        return self.head(torch.cat([pooled, lv], dim=1))
+        return torch.cat([pooled, lv], dim=1)
+
+    def forward(self, x: torch.Tensor, level: torch.Tensor) -> torch.Tensor:
+        """Logits ``(batch, 6)`` from signals ``(batch, channels, length)`` and log-RMS ``(batch, 8)``."""
+        return self.head(self.embed(x, level))
 
 
 def _device(name: str | None) -> torch.device:
@@ -178,6 +218,24 @@ class CnnClassifier:
                 x = x.clone()
                 x[:, :_N_EMG] = torch.roll(x[:, :_N_EMG], shift, dims=1)
                 level = torch.roll(level, shift, dims=1)
+        if cfg.time_warp > 0:
+            factor = 1 + cfg.time_warp * (2 * float(torch.rand(1, generator=gen)) - 1)
+            length = x.shape[2]
+            stretched = nn.functional.interpolate(x, size=max(8, round(length * factor)), mode="linear")
+            if stretched.shape[2] >= length:
+                start = (stretched.shape[2] - length) // 2
+                x = stretched[:, :, start : start + length]
+            else:
+                pad = length - stretched.shape[2]
+                x = nn.functional.pad(stretched, (pad // 2, pad - pad // 2), mode="replicate")
+        if cfg.channel_dropout > 0:
+            drop = torch.rand(x.shape[0], generator=gen) < cfg.channel_dropout
+            if drop.any():
+                x = x.clone()
+                channels = torch.randint(0, _N_EMG, (int(drop.sum()),), generator=gen)
+                x[drop.nonzero().squeeze(1), channels] = 0.0
+        if cfg.noise > 0:
+            x = x + cfg.noise * torch.randn(x.shape, generator=gen)
         return x, level
 
     def fit(self, train: WindowSet) -> None:
@@ -196,20 +254,30 @@ class CnnClassifier:
         counts = np.bincount(labels, minlength=N_CLASSES).astype(np.float32)
         weight = torch.tensor(len(y) / (N_CLASSES * np.maximum(counts, 1)), dtype=torch.float32)
         self.net = GestureNet(x.shape[1], cfg.width, cfg.dropout).to(self.device)
-        opt = torch.optim.AdamW(self.net.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
+        subjects = torch.from_numpy(np.unique(train.groups, return_inverse=True)[1].astype(np.int64))
+        subject_head = (
+            nn.Linear(self.net.embed_dim, int(subjects.max()) + 1).to(self.device) if cfg.adversarial > 0 else None
+        )
+        params = list(self.net.parameters()) + (list(subject_head.parameters()) if subject_head else [])
+        opt = torch.optim.AdamW(params, lr=cfg.lr, weight_decay=cfg.weight_decay)
         steps = cfg.epochs * int(np.ceil(len(y) / cfg.batch_size))
         sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg.lr, total_steps=steps, pct_start=0.1)
         loss_fn = nn.CrossEntropyLoss(weight=weight.to(self.device), label_smoothing=0.05)
+        subject_loss = nn.CrossEntropyLoss()
         self.net.train()
-        for _ in range(cfg.epochs):
+        for epoch in range(cfg.epochs):
+            adv = cfg.adversarial * min(1.0, (epoch + 1) / max(cfg.adversarial_warmup, 1))
             order = torch.randperm(len(y), generator=gen)
             for i in range(0, len(y), cfg.batch_size):
                 idx = order[i : i + cfg.batch_size]
                 if len(idx) < 2:
                     continue
                 xb, lb = self._augment(x[idx], lv[idx], gen)
-                logits = self.net(xb.to(self.device), lb.to(self.device))
-                loss = loss_fn(logits, y[idx].to(self.device))
+                z = self.net.embed(xb.to(self.device), lb.to(self.device))
+                loss = loss_fn(self.net.head(z), y[idx].to(self.device))
+                if subject_head is not None:
+                    reversed_z = _ReverseGradient.apply(z, adv)
+                    loss = loss + subject_loss(subject_head(reversed_z), subjects[idx].to(self.device))
                 opt.zero_grad()
                 loss.backward()
                 opt.step()

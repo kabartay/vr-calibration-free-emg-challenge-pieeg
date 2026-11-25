@@ -82,3 +82,17 @@ def test_cli_compare_and_blend_succeed(tmp_path, capsys):
 def test_cli_refuses_prohibited_balanced_decision_for_submissions(tmp_path):
     with pytest.raises(SystemExit):
         main(["submit", "--model", "lgbm", "--decision", "balanced"], Workspace(runs=tmp_path))
+
+
+def test_gain_augmenter_is_deterministic_and_reuses_copies():
+    from aura.adapters.lgbm import GainAugmenter
+
+    ws = WindowSet(windows=[_window(0), _window(1)], ids=["a", "b"], groups=np.array([1, 2]), labels=np.array([0, 1]))
+    aug = GainAugmenter(copies=2, jitter=0.3)
+    first, second = aug.augment(ws), aug.augment(ws)
+    assert len(first) == 6 and first.labels.tolist() == [0, 1, 0, 1, 0, 1]
+    assert first.windows[2] is second.windows[2]
+    other = GainAugmenter(copies=2, jitter=0.3).augment(ws)
+    assert np.allclose(other.windows[3].emg, first.windows[3].emg)
+    ratio = first.windows[2].emg / ws.windows[0].emg
+    assert np.allclose(ratio, ratio[0]) and np.allclose(first.windows[2].imu, ws.windows[0].imu)

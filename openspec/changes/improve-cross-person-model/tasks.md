@@ -47,3 +47,9 @@
 - [x] 9.2 Gain augmentation: 2 copies 0.6449, 4 copies 0.6461 (+0.030 vs `lgbm-cov-x3`, CI [+0.0004, +0.058]), adopted (MEASURED)
 - [x] 9.3 Regularised trees 0.6316, 7 crops 0.6436, gain + 7 crops 0.6390, CNN v2 0.5034 (MEASURED)
 - [x] 9.4 Submitted 2026-11-25 (owner): public LB 0.588, best legitimate score (MEASURED)
+
+## 10. Further per-window ideas (2026-11-25)
+
+- [x] 10.1 Channel-rotation copies: 0.6303 (-0.016), rejected (MEASURED, `bag-gain4-rot`)
+- [x] 10.2 Activity-shape features for pinch: 0.6416 (-0.005), rejected (MEASURED, `bag-gain4-shape`)
+- [ ] 10.3 Bigger bag (5 boosters, 6 gain copies). Verify: `python -m aura compare --base bag-bands-gain4 --new bag5-gain6`

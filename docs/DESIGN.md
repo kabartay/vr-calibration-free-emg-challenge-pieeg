@@ -67,6 +67,8 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-bands-gain` | bag-bands + 2 per-channel EMG gain copies (log-gain sd 0.3) | c5 | 0.5 | 0.6449 | | | +0.010 vs bag-bands |
 | `bag-bands-gain05` | as above, log-gain sd 0.5 | c5 | 0.5 | 0.6426 | | | jitter strength not sensitive |
 | **`bag-bands-gain4`** | bag-bands + 4 gain copies (sd 0.3) | c5 | 0.5 | **0.6461** | | | **adopted**: vs `lgbm-cov-x3` +0.030, CI [+0.0004, +0.058], 7/28 lose |
+| `bag-gain4-rot` | bag-bands-gain4 + EMG channels rotated by -1 and +1 | c5 | 0.5 | 0.6303 | | | -0.016: rejected; the band sits consistently |
+| `bag-gain4-shape` | bag-bands-gain4 + activity-shape features (|x|/RMS percentiles, envelope attack/decay, quarter ZC) | c5 | 0.5 | 0.6416 | | | -0.005, CI [-0.016, +0.007]; pinch 0.37 -> 0.33; rejected |
 | `bag-bands-gain-c7` | gain + 7 crops | c7 | 0.5 | 0.6390 | | | does not stack |
 | `cnn-v2-c7` | CNN + notebook augmentation set (time warp, channel dropout, noise, gain 0.35, shift 1) + subject-adversarial head, 60 epochs | c7 | 0.5 | 0.5034 | | | +0.013 over `cnn-shift1-c7`; 3:1 blend with `bag-bands-c7` 0.6509 |
 | `lgbm-nomains` | lgbm-cov, 45-70 Hz left out of spectra | c5 | 0.5 | 0.6088 | | | no gain in CV |

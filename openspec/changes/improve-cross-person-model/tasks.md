@@ -32,7 +32,7 @@
 
 - [x] 7.1 Per-session self-training: -0.04 to -0.07 vs balancing (MEASURED, `scripts/experiments/self_training.py`); rejected
 - [x] 7.2 Gap analysis: within-session ceiling 0.692; test_3 holds training session 23 verbatim (60 actions) — a leak, not used (MEASURED, DESIGN 5.8)
-- [ ] 7.3 Owner: report the test_3 overlap privately to the host? Drop session 23 from training?
+- [x] 7.3 Overlap already reported by another participant (2026-11-03) and excluded from scoring by the host (2026-11-04); session 23 stays ordinary training data (DESIGN 5.9)
 
 ## 8. Ideas from public notebooks (2026-11-25)
 

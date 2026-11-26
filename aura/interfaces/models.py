@@ -219,6 +219,24 @@ PRESETS: Final[dict[str, Preset]] = {
         },
         "bag-gain4-noamp with larger trees",
     ),
+    "bag-gain4-noamp-ds2": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+            "drop_session_features": 0.2,
+        },
+        "bag-gain4-noamp without the 20% most session-dependent features",
+    ),
+    "bag-gain4-noamp-ds4": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+            "drop_session_features": 0.4,
+        },
+        "bag-gain4-noamp without the 40% most session-dependent features",
+    ),
     "bag-gain4-r800": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rounds": 800}, "bag-bands-gain4 with 800 rounds"
     ),

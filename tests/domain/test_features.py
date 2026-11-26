@@ -77,3 +77,12 @@ def test_own_rate_uses_the_window_rate():
     w = _window()
     assert window_rate(w, FeatureConfig()) == 225.0
     assert abs(window_rate(w, FeatureConfig(own_rate=True)) - 299 / 1.39) < 1e-9
+
+
+def test_session_robust_columns_drop_the_session_column():
+    from aura.domain.features import session_robust_columns
+
+    rng = np.random.default_rng(5)
+    groups, labels = np.repeat(np.arange(4), 30), np.tile(np.arange(6), 20)
+    x = np.column_stack([labels + rng.normal(0, 0.3, 120), groups + rng.normal(0, 0.3, 120), rng.normal(size=120)])
+    assert session_robust_columns(x, labels, groups, 1 / 3).tolist() == [0, 2]

@@ -21,7 +21,7 @@ import numpy as np
 from aura.adapters.feature_cache import SHARED_CACHE, FeatureCache
 from aura.domain.alignment import recentred_log_vectors
 from aura.domain.errors import ConfigError, DataError, NotFittedError
-from aura.domain.features import FeatureConfig, standardise_within_groups
+from aura.domain.features import FeatureConfig, session_robust_columns, standardise_within_groups
 from aura.domain.labels import N_CLASSES
 from aura.domain.windows import AUX_COLUMNS, EMG_CHANNELS, Window, WindowSet, with_emg_gains, with_emg_rotation
 
@@ -59,6 +59,8 @@ class LgbmConfig:
         gain_copies: Extra copies of every training window with random per-channel EMG gains.
         gain_jitter: Standard deviation of the log gain (0.3: most gains within x0.55-1.8).
         rotations: Extra copies of every training window with the EMG channels rotated by each shift.
+        drop_session_features: Fraction of feature columns to drop, the most session-dependent first
+            (:func:`session_robust_columns`, computed on the training data inside ``fit``).
         aux_stack: Learn the camera hand-tracking values (:data:`AUX_COLUMNS`) from the features with
             LightGBM regressors (out-of-session predictions in training) and give the classifier the
             predicted values as 8 extra features. Test-time inputs stay EMG/IMU only.
@@ -80,6 +82,7 @@ class LgbmConfig:
     rotations: tuple[int, ...] = ()
     recentre_cov: bool = False
     aux_stack: bool = False
+    drop_session_features: float = 0.0
 
     def __post_init__(self) -> None:
         if self.rounds < 1 or self.n_seeds < 1 or self.gain_copies < 0 or self.gain_jitter < 0:
@@ -245,6 +248,7 @@ class LgbmClassifier:
         self.cache = cache or SHARED_CACHE
         self.boosters: list[lgb.Booster] = []
         self.aux_models: list[lgb.Booster] = []
+        self.keep: np.ndarray | None = None
 
     def __repr__(self) -> str:
         return f"LgbmClassifier(name={self.name!r}, boosters={len(self.boosters)})"
@@ -269,6 +273,9 @@ class LgbmClassifier:
         train = _augmenter(cfg.gain_copies, cfg.gain_jitter, cfg.rotations).augment(train)
         y = train.require_labels()
         x = self._matrix(train)
+        if cfg.drop_session_features > 0:
+            self.keep = session_robust_columns(x, y, train.groups, cfg.drop_session_features)
+            x = x[:, self.keep]
         if cfg.aux_stack:
             if not train.aux.size:
                 raise DataError("aux_stack needs the hand-tracking targets of the training windows")
@@ -294,6 +301,8 @@ class LgbmClassifier:
         if not self.boosters:
             raise NotFittedError(f"{self.name}: call fit() before predict_proba()")
         x = self._matrix(windows)
+        if self.keep is not None:
+            x = x[:, self.keep]
         if self.config.aux_stack:
             x = np.hstack([x, _predict_aux(self.aux_models, x)])
         return np.mean([np.asarray(b.predict(x)) for b in self.boosters], axis=0)
@@ -307,7 +316,12 @@ class LgbmClassifier:
         if not self.boosters:
             raise NotFittedError(f"{self.name}: nothing to save; call fit() first")
         folder.mkdir(parents=True, exist_ok=True)
-        meta = {"version": BUNDLE_VERSION, "name": self.name, "config": config_to_json(self.config)}
+        meta = {
+            "version": BUNDLE_VERSION,
+            "name": self.name,
+            "config": config_to_json(self.config),
+            "keep": None if self.keep is None else self.keep.tolist(),
+        }
         (folder / "config.json").write_text(json.dumps(meta, indent=2) + "\n")
         for i, booster in enumerate(self.boosters):
             booster.save_model(str(folder / f"booster_{i}.txt"))
@@ -334,6 +348,8 @@ class LgbmClassifier:
             raise DataError(f"{folder}: {len(files)} booster files for n_seeds={config.n_seeds}")
         model = cls(config, meta["name"], cache)
         model.boosters = [lgb.Booster(model_file=str(f)) for f in files]
+        if meta.get("keep") is not None:
+            model.keep = np.array(meta["keep"], dtype=np.int64)
         if config.aux_stack:
             aux_files = sorted(folder.glob("aux_*.txt"), key=lambda f: int(f.stem.split("_")[1]))
             if len(aux_files) != len(AUX_COLUMNS):

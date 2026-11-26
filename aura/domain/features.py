@@ -391,3 +391,30 @@ def standardise_within_groups(x: np.ndarray, groups: np.ndarray) -> np.ndarray:
         sd = x[m].std(axis=0) + _EPS
         out[m] = (x[m] - mu) / sd
     return out
+
+
+def _eta_squared(x: np.ndarray, codes: np.ndarray) -> np.ndarray:
+    """Share of each column's variance explained by the group means of ``codes``."""
+    total = x.var(axis=0) + _EPS
+    between = np.zeros(x.shape[1])
+    for c in np.unique(codes):
+        m = codes == c
+        between += m.mean() * (x[m].mean(axis=0) - x.mean(axis=0)) ** 2
+    return between / total
+
+
+def session_robust_columns(x: np.ndarray, labels: np.ndarray, groups: np.ndarray, drop: float) -> np.ndarray:
+    """Indices of the columns to keep after dropping the most session-dependent ``drop`` fraction.
+
+    A column's session dependence is the variance share explained by the session minus the share
+    explained by the gesture (both eta squared, computed on training data only). Columns that mostly
+    say who is wearing the band, rather than what the hand does, are dropped.
+
+    Raises:
+        ConfigError: If ``drop`` is outside ``[0, 1)``.
+    """
+    if not 0 <= drop < 1:
+        raise ConfigError(f"drop must be in [0, 1); got {drop}")
+    score = _eta_squared(x, groups) - _eta_squared(x, labels)
+    n_keep = x.shape[1] - round(drop * x.shape[1])
+    return np.sort(np.argsort(score)[:n_keep])

@@ -116,3 +116,23 @@ def test_lgbm_save_load_round_trip_and_single_window_predictor(tmp_path):
     assert pred.gesture in pred.probabilities and abs(sum(pred.probabilities.values()) - 1) < 1e-4
     with pytest.raises(FileNotFoundError):
         LgbmClassifier.load(tmp_path / "missing")
+
+
+def test_aux_stack_fits_saves_and_loads(tmp_path):
+    from aura.adapters.lgbm import LgbmClassifier, LgbmConfig
+    from aura.domain.features import FeatureConfig
+
+    rng = np.random.default_rng(3)
+    windows = [_window(i) for i in range(48)]
+    ws = WindowSet(
+        windows=windows, ids=[str(i) for i in range(48)], groups=np.arange(48) % 8, labels=np.arange(48) % 6,
+        aux=rng.random((48, 8)),
+    )  # fmt: skip
+    cfg = LgbmConfig(features=FeatureConfig(emg_cov=True), rounds=5, aux_stack=True, gain_copies=1)
+    model = LgbmClassifier(cfg, "aux")
+    model.fit(ws)
+    assert len(model.aux_models) == 8
+    model.save(tmp_path / "m")
+    loaded = LgbmClassifier.load(tmp_path / "m")
+    test = WindowSet(windows=windows[:5], ids=list("abcde"), groups=np.zeros(5, dtype=int))
+    assert np.allclose(loaded.predict_proba(test), model.predict_proba(test))

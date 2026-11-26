@@ -28,6 +28,12 @@ EMG_CHANNELS: Final[tuple[str, ...]] = tuple(f"ch{i}" for i in range(1, 9))
 IMU_CHANNELS: Final[tuple[str, ...]] = ("ax", "ay", "az", "gx", "gy", "gz")
 """Accelerometer (g) and gyroscope (deg/s) axes present in the test files."""
 
+AUX_COLUMNS: Final[tuple[str, ...]] = (
+    "thumb_curl", "index_curl", "middle_curl", "ring_curl", "pinky_curl", "pinch", "openness", "thumb_up",
+)  # fmt: skip
+"""Camera hand-tracking values of the training files. Never model inputs (rules); usable only as auxiliary
+training targets, whose predictions from EMG/IMU may then feed the classifier (DESIGN 5.13)."""
+
 WINDOW_SECONDS: Final[float] = 1.4
 """Length of a test action: ``t`` runs from 0 to just under 1.4 s."""
 
@@ -181,6 +187,7 @@ class WindowSet:
         labels: Gesture codes, or ``None`` for test windows.
         segments: Segment key of each window (empty for test windows).
         positions: Crop position of each window (``nan`` for test windows; may be empty).
+        aux: ``(n, 8)`` window means of :data:`AUX_COLUMNS` (training only; empty otherwise).
 
     Raises:
         DataError: If the per-window fields do not all have ``len(windows)`` entries.
@@ -192,6 +199,7 @@ class WindowSet:
     labels: np.ndarray | None = None
     segments: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.int64))
     positions: np.ndarray = field(default_factory=lambda: np.empty(0))
+    aux: np.ndarray = field(default_factory=lambda: np.empty((0, len(AUX_COLUMNS))))
 
     def __post_init__(self) -> None:
         n = len(self.windows)
@@ -202,6 +210,8 @@ class WindowSet:
             sizes["segments"] = len(self.segments)
         if self.positions.size:
             sizes["positions"] = len(self.positions)
+        if self.aux.size:
+            sizes["aux"] = len(self.aux)
         bad = {k: v for k, v in sizes.items() if v != n}
         if bad:
             raise DataError(f"WindowSet fields must have {n} entries like `windows`; got {bad}")
@@ -239,6 +249,7 @@ class WindowSet:
             labels=None if self.labels is None else self.labels[idx],
             segments=self.segments[idx] if self.segments.size else self.segments,
             positions=self.positions[idx] if self.positions.size else self.positions,
+            aux=self.aux[idx] if self.aux.size else self.aux,
         )
 
 

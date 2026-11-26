@@ -23,7 +23,7 @@ from aura.domain.alignment import recentred_log_vectors
 from aura.domain.errors import ConfigError, DataError, NotFittedError
 from aura.domain.features import FeatureConfig, standardise_within_groups
 from aura.domain.labels import N_CLASSES
-from aura.domain.windows import EMG_CHANNELS, Window, WindowSet, with_emg_gains, with_emg_rotation
+from aura.domain.windows import AUX_COLUMNS, EMG_CHANNELS, Window, WindowSet, with_emg_gains, with_emg_rotation
 
 
 def _default_params() -> dict[str, Any]:
@@ -59,6 +59,9 @@ class LgbmConfig:
         gain_copies: Extra copies of every training window with random per-channel EMG gains.
         gain_jitter: Standard deviation of the log gain (0.3: most gains within x0.55-1.8).
         rotations: Extra copies of every training window with the EMG channels rotated by each shift.
+        aux_stack: Learn the camera hand-tracking values (:data:`AUX_COLUMNS`) from the features with
+            LightGBM regressors (out-of-session predictions in training) and give the classifier the
+            predicted values as 8 extra features. Test-time inputs stay EMG/IMU only.
         recentre_cov: Replace the covariance features by covariances recentred on each recording's mean
             (:mod:`aura.domain.alignment`; per-file statistics, cannot run on a single live window).
 
@@ -76,6 +79,7 @@ class LgbmConfig:
     gain_jitter: float = 0.3
     rotations: tuple[int, ...] = ()
     recentre_cov: bool = False
+    aux_stack: bool = False
 
     def __post_init__(self) -> None:
         if self.rounds < 1 or self.n_seeds < 1 or self.gain_copies < 0 or self.gain_jitter < 0:
@@ -111,12 +115,15 @@ class GainAugmenter:
             return train
         labels = train.require_labels()
         windows, ids, groups, ys = list(train.windows), list(train.ids), [train.groups], [labels]
+        aux = [train.aux] if train.aux.size else []
         for k in range(self.copies):
             for w, wid in zip(train.windows, train.ids, strict=True):
                 windows.append(self._copy(w, wid, k))
                 ids.append(f"{wid}#g{k}")
             groups.append(train.groups)
             ys.append(labels)
+            if aux:
+                aux.append(train.aux)
         for shift in self.rotations:
             for w, wid in zip(train.windows, train.ids, strict=True):
                 rotated = self._rotated.setdefault(w, {})
@@ -126,7 +133,15 @@ class GainAugmenter:
                 ids.append(f"{wid}#r{shift}")
             groups.append(train.groups)
             ys.append(labels)
-        return WindowSet(windows=windows, ids=ids, groups=np.concatenate(groups), labels=np.concatenate(ys))
+            if aux:
+                aux.append(train.aux)
+        return WindowSet(
+            windows=windows,
+            ids=ids,
+            groups=np.concatenate(groups),
+            labels=np.concatenate(ys),
+            aux=np.concatenate(aux) if aux else np.empty((0, train.aux.shape[1])),
+        )
 
     def _copy(self, window: Window, window_id: str, k: int) -> Window:
         copies = self._store.setdefault(window, [])
@@ -147,6 +162,53 @@ def _augmenter(copies: int, jitter: float, rotations: tuple[int, ...]) -> GainAu
 
 
 BUNDLE_VERSION: Final[int] = 1
+
+AUX_PARAMS: Final[dict[str, Any]] = {
+    "objective": "regression",
+    "learning_rate": 0.05,
+    "num_leaves": 15,
+    "min_data_in_leaf": 20,
+    "feature_fraction": 0.5,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "num_threads": 4,
+    "verbose": -1,
+    "seed": 0,
+}
+AUX_ROUNDS: Final[int] = 200
+AUX_INNER_FOLDS: Final[int] = 4
+
+
+def _fit_aux(x: np.ndarray, aux: np.ndarray) -> list[lgb.Booster]:
+    """One regressor per auxiliary target."""
+    return [
+        lgb.train(AUX_PARAMS, lgb.Dataset(x, label=aux[:, j]), num_boost_round=AUX_ROUNDS) for j in range(aux.shape[1])
+    ]
+
+
+def _predict_aux(models: list[lgb.Booster], x: np.ndarray) -> np.ndarray:
+    return np.column_stack([m.predict(x) for m in models])
+
+
+def out_of_session_aux(x: np.ndarray, aux: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Auxiliary predictions for training rows from regressors that never saw their session.
+
+    Sessions are split into :data:`AUX_INNER_FOLDS` folds by a fixed permutation; the classifier then
+    trains on predictions of the same quality as at test time.
+    """
+    sessions = np.unique(groups)
+    fold_of_session = dict(
+        zip(np.random.default_rng(7).permutation(sessions), np.arange(len(sessions)) % AUX_INNER_FOLDS, strict=True)
+    )
+    fold = np.array([fold_of_session[g] for g in groups])
+    out = np.zeros_like(aux)
+    for k in range(AUX_INNER_FOLDS):
+        held = fold == k
+        if held.any() and (~held).any():
+            out[held] = _predict_aux(_fit_aux(x[~held], aux[~held]), x[held])
+    return out
+
+
 """Format version of a saved model folder (``config.json`` + ``booster_<i>.txt``)."""
 
 
@@ -182,6 +244,7 @@ class LgbmClassifier:
         self.name = name
         self.cache = cache or SHARED_CACHE
         self.boosters: list[lgb.Booster] = []
+        self.aux_models: list[lgb.Booster] = []
 
     def __repr__(self) -> str:
         return f"LgbmClassifier(name={self.name!r}, boosters={len(self.boosters)})"
@@ -206,6 +269,11 @@ class LgbmClassifier:
         train = _augmenter(cfg.gain_copies, cfg.gain_jitter, cfg.rotations).augment(train)
         y = train.require_labels()
         x = self._matrix(train)
+        if cfg.aux_stack:
+            if not train.aux.size:
+                raise DataError("aux_stack needs the hand-tracking targets of the training windows")
+            self.aux_models = _fit_aux(x, train.aux)
+            x = np.hstack([x, out_of_session_aux(x, train.aux, train.groups)])
         weight = None
         if cfg.balanced:
             counts = np.bincount(y, minlength=N_CLASSES).astype(float)
@@ -226,6 +294,8 @@ class LgbmClassifier:
         if not self.boosters:
             raise NotFittedError(f"{self.name}: call fit() before predict_proba()")
         x = self._matrix(windows)
+        if self.config.aux_stack:
+            x = np.hstack([x, _predict_aux(self.aux_models, x)])
         return np.mean([np.asarray(b.predict(x)) for b in self.boosters], axis=0)
 
     def save(self, folder: Path) -> None:
@@ -241,6 +311,8 @@ class LgbmClassifier:
         (folder / "config.json").write_text(json.dumps(meta, indent=2) + "\n")
         for i, booster in enumerate(self.boosters):
             booster.save_model(str(folder / f"booster_{i}.txt"))
+        for j, model in enumerate(self.aux_models):
+            model.save_model(str(folder / f"aux_{j}.txt"))
 
     @classmethod
     def load(cls, folder: Path, cache: FeatureCache | None = None) -> LgbmClassifier:
@@ -262,4 +334,9 @@ class LgbmClassifier:
             raise DataError(f"{folder}: {len(files)} booster files for n_seeds={config.n_seeds}")
         model = cls(config, meta["name"], cache)
         model.boosters = [lgb.Booster(model_file=str(f)) for f in files]
+        if config.aux_stack:
+            aux_files = sorted(folder.glob("aux_*.txt"), key=lambda f: int(f.stem.split("_")[1]))
+            if len(aux_files) != len(AUX_COLUMNS):
+                raise DataError(f"{folder}: {len(aux_files)} auxiliary models, expected {len(AUX_COLUMNS)}")
+            model.aux_models = [lgb.Booster(model_file=str(f)) for f in aux_files]
         return model

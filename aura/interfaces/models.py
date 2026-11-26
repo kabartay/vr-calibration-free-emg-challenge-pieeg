@@ -186,6 +186,15 @@ PRESETS: Final[dict[str, Preset]] = {
         },
         "bag-gain4-noamp with covariances recentred per recording (per-file statistics; not live-capable)",
     ),
+    "bag-gain4-noamp-aux": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+            "aux_stack": True,
+        },
+        "bag-gain4-noamp + predicted hand-tracking values (curls, pinch, openness, thumb-up) as features",
+    ),
     "bag-gain4-r800": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rounds": 800}, "bag-bands-gain4 with 800 rounds"
     ),

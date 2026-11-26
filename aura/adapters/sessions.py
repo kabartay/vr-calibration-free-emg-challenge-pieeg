@@ -19,13 +19,22 @@ import pandas as pd
 
 from aura.domain.errors import DataError
 from aura.domain.labels import encode
-from aura.domain.windows import EMG_CHANNELS, IMU_CHANNELS, CropPlan, Window, WindowSet, centred, crop_segment
+from aura.domain.windows import (
+    AUX_COLUMNS,
+    EMG_CHANNELS,
+    IMU_CHANNELS,
+    CropPlan,
+    Window,
+    WindowSet,
+    centred,
+    crop_segment,
+)
 
 GUIDED: Final[str] = "guided"
 """``label_source`` of the rows that correspond to test actions (data page)."""
 
 _SIGNALS: Final[list[str]] = ["t", *EMG_CHANNELS, *IMU_CHANNELS]
-_TRAIN_COLUMNS: Final[list[str]] = [*_SIGNALS, "label", "label_source"]
+_TRAIN_COLUMNS: Final[list[str]] = [*_SIGNALS, "label", "label_source", *AUX_COLUMNS]
 _TEST_COLUMNS: Final[list[str]] = ["action_id", *_SIGNALS]
 _SEGMENT_KEY: Final[int] = 1000
 """Segment key = session * 1000 + segment index (a session has 75 segments)."""
@@ -125,12 +134,14 @@ class ParquetSessions:
         labels: list[str] = []
         segments: list[int] = []
         positions: list[float] = []
+        aux: list[np.ndarray] = []
         for path in self._files("train"):
             session = _number(path)
             frame = _read(path, _TRAIN_COLUMNS)
             t = frame["t"].to_numpy(np.float64)
             emg = frame[list(EMG_CHANNELS)].to_numpy(np.float64)
             imu = frame[list(IMU_CHANNELS)].to_numpy(np.float64)
+            hand = frame[list(AUX_COLUMNS)].to_numpy(np.float64)
             for seg_index, (a, b, label) in enumerate(guided_segments(frame)):
                 for crop in crop_segment(t[a:b], plan):
                     lo, hi = a + crop.start, a + crop.stop
@@ -140,6 +151,11 @@ class ParquetSessions:
                     labels.append(label)
                     segments.append(session * _SEGMENT_KEY + seg_index)
                     positions.append(crop.position)
+                    aux.append(
+                        np.nan_to_num(np.nanmean(hand[lo:hi], axis=0))
+                        if np.isfinite(hand[lo:hi]).any()
+                        else np.zeros(len(AUX_COLUMNS))
+                    )
         return WindowSet(
             windows=windows,
             ids=ids,
@@ -147,6 +163,7 @@ class ParquetSessions:
             labels=encode(labels),
             segments=np.array(segments),
             positions=np.array(positions),
+            aux=np.array(aux),
         )
 
     def test(self) -> WindowSet:

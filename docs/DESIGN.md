@@ -76,6 +76,8 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-gain6-noamp` | noamp, 6 gain copies | c5 | 0.5 | 0.6468 | | | -0.004, CI [-0.014, +0.006] |
 | `bag-gain4-noamp-rc` | noamp, covariances recentred per recording (per-file, not live-capable) | c5 | 0.5 | 0.6552 | | | +0.004, CI [-0.020, +0.027], 17/28 sessions lose; pinch 0.37 -> 0.30; not adopted (DESIGN 5.12) |
 | `bag-gain4-noamp-aux` | noamp + 8 predicted hand-tracking values (curls, pinch, openness, thumb-up; out-of-session regressors) | c5 | 0.5 | 0.6400 | | | -0.011, CI [-0.026, +0.003]; pinch unchanged; rejected (DESIGN 5.13) |
+| `bag-gain4-noamp-rate` | noamp, frequency features at each window's own rate (150-300 rows/s) | c5 | 0.5 | 0.6405 | | | -0.010, CI [-0.021, +0.000]: the nominal rate is better; rejected |
+| `bag-gain4-noamp-big` | noamp, 31 leaves, min 10 per leaf, feature fraction 0.7 | c5 | 0.5 | 0.6456 | | | -0.005: capacity is not the limit |
 | blends of the noamp family | noamp + gain4 / + gain6 + notime / + aux | c5 | 0.5 | 0.6373-0.6524 | | | at most +0.0015: noise |
 | `bag-gain4-r800` | bag-bands-gain4, 800 rounds | c5 | 0.5 | 0.6429 | | | -0.003: no gain |
 | `bag5-gain6` | bag-bands-gain4 with 5 boosters and 6 gain copies | c5 | 0.5 | 0.6447 | | | -0.001, CI [-0.010, +0.006]: saturated |
@@ -253,7 +255,9 @@ session) and gave the predictions to the classifier. Result 0.6400 vs 0.6509: pr
 from another person's EMG is as hard as predicting the gesture, so the predictions add nothing new.
 
 With this, the idea list of section 6 and of the public notebooks is exhausted for single-window models:
-every variant since `bag-gain4-noamp` lands within ±0.01 of it, the size of seed noise.
+every variant since `bag-gain4-noamp` lands within ±0.01 of it, the size of seed noise. Two last arms
+confirm it: per-window sampling-rate correction of the frequency features (0.6405; the per-window rate
+estimate from bursty time stamps may be too noisy) and larger trees (0.6456).
 
 ## 6. Ideas not yet tried
 

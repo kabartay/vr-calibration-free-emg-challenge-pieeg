@@ -61,3 +61,4 @@
 - [x] 11.2 Covariance recentring per recording 0.6552 (+0.004, CI [-0.020, +0.027], 17/28 lose): not adopted; per-file and not live-capable (MEASURED, DESIGN 5.12)
 - [x] 11.3 Saved-model path (`train`, `predict`, `GesturePredictor`) and SOLUTION.md draft
 - [x] 11.4 Auxiliary hand-tracking targets: 0.6400 (-0.011), rejected; blends of the noamp family at most +0.0015 (MEASURED, DESIGN 5.13)
+- [x] 11.5 Per-window rate correction 0.6405 and larger trees 0.6456: both below 0.6509, rejected (MEASURED)

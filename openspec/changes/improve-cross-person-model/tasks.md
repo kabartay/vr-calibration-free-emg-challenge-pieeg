@@ -60,3 +60,4 @@
 - [x] 11.1 noamp without time profile 0.6489, noamp + 7 crops 0.6424, 6 gain copies 0.6468: none beat 0.6509 (MEASURED)
 - [x] 11.2 Covariance recentring per recording 0.6552 (+0.004, CI [-0.020, +0.027], 17/28 lose): not adopted; per-file and not live-capable (MEASURED, DESIGN 5.12)
 - [x] 11.3 Saved-model path (`train`, `predict`, `GesturePredictor`) and SOLUTION.md draft
+- [x] 11.4 Auxiliary hand-tracking targets: 0.6400 (-0.011), rejected; blends of the noamp family at most +0.0015 (MEASURED, DESIGN 5.13)

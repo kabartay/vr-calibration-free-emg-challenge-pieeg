@@ -75,6 +75,8 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-gain4-noamp-c7` | noamp | c7 | 0.5 | 0.6424 | | | -0.009: extra crops do not stack with gain copies |
 | `bag-gain6-noamp` | noamp, 6 gain copies | c5 | 0.5 | 0.6468 | | | -0.004, CI [-0.014, +0.006] |
 | `bag-gain4-noamp-rc` | noamp, covariances recentred per recording (per-file, not live-capable) | c5 | 0.5 | 0.6552 | | | +0.004, CI [-0.020, +0.027], 17/28 sessions lose; pinch 0.37 -> 0.30; not adopted (DESIGN 5.12) |
+| `bag-gain4-noamp-aux` | noamp + 8 predicted hand-tracking values (curls, pinch, openness, thumb-up; out-of-session regressors) | c5 | 0.5 | 0.6400 | | | -0.011, CI [-0.026, +0.003]; pinch unchanged; rejected (DESIGN 5.13) |
+| blends of the noamp family | noamp + gain4 / + gain6 + notime / + aux | c5 | 0.5 | 0.6373-0.6524 | | | at most +0.0015: noise |
 | `bag-gain4-r800` | bag-bands-gain4, 800 rounds | c5 | 0.5 | 0.6429 | | | -0.003: no gain |
 | `bag5-gain6` | bag-bands-gain4 with 5 boosters and 6 gain copies | c5 | 0.5 | 0.6447 | | | -0.001, CI [-0.010, +0.006]: saturated |
 | `bag-bands-gain-c7` | gain + 7 crops | c7 | 0.5 | 0.6390 | | | does not stack |
@@ -240,6 +242,18 @@ Riemannian recentring of every covariance on its recording's log-Euclidean mean 
 with the need to disclose it and its failure in the single-window live check, it is not adopted. Our
 earlier per-file feature z-scoring (`lgbm-groupz`) also gave nothing, so per-file normalisation is not
 where the notebook's margin comes from for our features.
+
+### 5.13 Hand-tracking values as auxiliary targets do not help (2026-11-26)
+
+The training files carry camera hand-tracking values on every guided row (`thumb_curl` ... `pinky_curl`,
+`pinch`, `openness`, `thumb_up`). They are forbidden as inputs, but they may be training targets. The
+`pinch` score separates pinch from everything else (mean 0.53 vs at most 0.21), so we regressed all eight
+from the window features (LightGBM, predictions for training rows from regressors that never saw the
+session) and gave the predictions to the classifier. Result 0.6400 vs 0.6509: predicting the hand pose
+from another person's EMG is as hard as predicting the gesture, so the predictions add nothing new.
+
+With this, the idea list of section 6 and of the public notebooks is exhausted for single-window models:
+every variant since `bag-gain4-noamp` lands within ±0.01 of it, the size of seed noise.
 
 ## 6. Ideas not yet tried
 

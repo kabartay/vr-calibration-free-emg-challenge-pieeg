@@ -69,3 +69,11 @@ def test_band_features_ignore_gain_and_band_pass_keeps_band():
 def test_shape_features_ignore_gain():
     config = FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False, imu=False, emg_shape=True)
     assert np.allclose(window_features(_window(1.0), config), window_features(_window(4.0), config), atol=1e-4)
+
+
+def test_own_rate_uses_the_window_rate():
+    from aura.domain.features import window_rate
+
+    w = _window()
+    assert window_rate(w, FeatureConfig()) == 225.0
+    assert abs(window_rate(w, FeatureConfig(own_rate=True)) - 299 / 1.39) < 1e-9

@@ -195,6 +195,30 @@ PRESETS: Final[dict[str, Preset]] = {
         },
         "bag-gain4-noamp + predicted hand-tracking values (curls, pinch, openness, thumb-up) as features",
     ),
+    "bag-gain4-noamp-rate": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True, own_rate=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+        },
+        "bag-gain4-noamp with frequency features at each window's own sampling rate",
+    ),
+    "bag-gain4-noamp-big": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+            "params": {
+                **_LGBM_BASE,
+                "learning_rate": 0.03,
+                "num_leaves": 31,
+                "min_data_in_leaf": 10,
+                "feature_fraction": 0.7,
+                "lambda_l2": 1.0,
+            },
+        },
+        "bag-gain4-noamp with larger trees",
+    ),
     "bag-gain4-r800": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rounds": 800}, "bag-bands-gain4 with 800 rounds"
     ),

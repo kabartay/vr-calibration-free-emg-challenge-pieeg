@@ -67,6 +67,10 @@ class FeatureConfig:
         highpass_rows: Moving-average length (rows) subtracted from the EMG; 9 rows at about
             225 rows/s is a high-pass near 25 Hz.
         rows_per_second: Nominal rate used to place the spectral bands.
+        own_rate: Place the spectral bands and band-pass filters at each window's own rate,
+            ``(n - 1) / duration`` clipped to 150-300 rows/s, instead of the nominal rate. Sessions run at
+            165-250 rows/s, so a fixed rate shifts every frequency feature between devices. A
+            signal-processing correction, not a gesture cue; disclose if adopted.
     """
 
     emg_amplitude: bool = True
@@ -81,6 +85,7 @@ class FeatureConfig:
     exclude_mains: bool = False
     highpass_rows: int = 9
     rows_per_second: float = 225.0
+    own_rate: bool = False
 
     def __post_init__(self) -> None:
         if not (
@@ -225,6 +230,13 @@ def log_covariance(x: np.ndarray, shrinkage: float = 0.01) -> np.ndarray:
     return spd_log_vector(normalised_covariance(x, shrinkage))
 
 
+def window_rate(window: Window, config: FeatureConfig) -> float:
+    """Rows per second used for the window's frequency features (see ``FeatureConfig.own_rate``)."""
+    if not config.own_rate or window.duration <= 0:
+        return config.rows_per_second
+    return float(np.clip((window.n - 1) / window.duration, 150.0, 300.0))
+
+
 def covariance_set(window: Window, config: FeatureConfig) -> np.ndarray:
     """The covariance matrices behind the ``emg_cov`` and ``emg_cov_bands`` features, ``(k, 8, 8)``.
 
@@ -239,7 +251,8 @@ def covariance_set(window: Window, config: FeatureConfig) -> np.ndarray:
     if config.emg_cov_bands:
         centred_emg = emg - emg.mean(axis=0)
         mats += [
-            normalised_covariance(band_pass(centred_emg, config.rows_per_second, lo, hi)) for lo, hi in COV_BANDS_HZ
+            normalised_covariance(band_pass(centred_emg, window_rate(window, config), lo, hi))
+            for lo, hi in COV_BANDS_HZ
         ]
         half = hp.shape[0] // 2
         mats += [normalised_covariance(hp[:half]), normalised_covariance(hp[half:])]
@@ -310,7 +323,7 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
         corr = np.nan_to_num(corr)[np.triu_indices(_N_EMG, k=1)]
         zc, ssc = _crossings(hp, 0.1 * rms)
         mobility, complexity = _hjorth(hp)
-        bands, median_freq = _band_shares(hp, config.rows_per_second, config.exclude_mains)
+        bands, median_freq = _band_shares(hp, window_rate(window, config), config.exclude_mains)
         out += [share, log_rms - log_rms.mean(), corr, zc, ssc, mobility, complexity, median_freq, bands]
     if config.emg_time:
         q = _quarter_rms(hp)
@@ -341,7 +354,7 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
     if config.emg_cov_bands:
         centred_emg = emg - emg.mean(axis=0)
         for lo, hi in COV_BANDS_HZ:
-            out.append(log_covariance(band_pass(centred_emg, config.rows_per_second, lo, hi)))
+            out.append(log_covariance(band_pass(centred_emg, window_rate(window, config), lo, hi)))
         half = hp.shape[0] // 2
         out += [log_covariance(hp[:half]), log_covariance(hp[half:])]
     if config.emg_eigen:

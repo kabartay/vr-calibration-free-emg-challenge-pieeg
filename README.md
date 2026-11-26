@@ -4,7 +4,7 @@
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![LightGBM 4.7](https://img.shields.io/badge/LightGBM-4.7-blue.svg)
 ![PyTorch 2.15](https://img.shields.io/badge/PyTorch-2.15-blue.svg)
-![Tests](https://img.shields.io/badge/tests-47%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-58%20passing-brightgreen.svg)
 
 A personal entry to the Kaggle competition
 [Aura: Calibration-Free EMG Challenge](https://www.kaggle.com/competitions/vr-calibration-free-emg-challenge-pieeg),
@@ -69,17 +69,22 @@ Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DA
 | + log-covariance features (`lgbm-cov`) | 0.617 | 0.563 |
 | + sub-band covariances, 3 seeds (`lgbm-bands-x3`) | 0.635 | 0.542 |
 | + per-channel gain augmentation, 3-booster bag (`bag-bands-gain4`) | 0.646 | 0.588 |
-| **− EMG amplitude features (`bag-gain4-noamp`)** | **0.651** | **0.610** |
-| `lgbm-cov`, rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 |
-| 1-D CNN | 0.482 | |
+| **− EMG amplitude features (`bag-gain4-noamp`, final)** | **0.651** | **0.610** |
+| − 20% most session-dependent features (`bag-gain4-noamp-ds2`) | 0.660 | 0.544 |
+| `lgbm-cov` rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 |
 
-- **CV tracks the leaderboard**: both submissions scored within 0.06 of CV.
+- **Final picks**: `bag-gain4-noamp.csv` and `bag-bands-gain4.csv`, both per-window and rule-compliant.
+- **CV tracks the leaderboard** to within about 0.06, but stops being a reliable guide below that:
+  session-robust feature selection gained 0.009 in CV and lost 0.066 publicly
+  ([DESIGN 5.14](docs/DESIGN.md#514-session-robust-feature-selection-cv-up-leaderboard-down-2026-11-26)).
 - **The leaderboard top is not comparable.** Scores of 0.95-1.00 come from v1 test data and a
   train/test overlap; the host says such entries will be disqualified, and rebalancing to the
-  protocol's class counts is forbidden ([docs/COMPETITION.md](docs/COMPETITION.md#host-rulings-in-the-discussion-forum-binding-fetched-2026-11-25-into-refsdiscussion)).
-- **Tried and dropped**: per-session feature z-scoring (0.580), low-band covariance (0.605), CNN in a
-  blend (+0.006), per-session self-training (−0.04 to −0.07).
-- **Full log**: every run, failures included, is in [docs/DESIGN.md](docs/DESIGN.md#4-results).
+  protocol's class counts is forbidden ([docs/COMPETITION.md](docs/COMPETITION.md)).
+- **Tried and dropped** (all measured, all in [docs/DESIGN.md](docs/DESIGN.md#4-results)): 1-D CNNs
+  including the public notebooks' recipe (≤ 0.50), ExtraTrees and logistic blends, mains-free spectra,
+  eigenvalue shares, channel-rotation copies, envelope-shape features, larger and smaller trees, more
+  crops, more gain copies, per-recording covariance recentring, predicted hand-tracking values as
+  features, per-window sampling-rate correction, per-session self-training.
 
 ## Quick start
 
@@ -105,6 +110,8 @@ kaggle competitions download vr-calibration-free-emg-challenge-pieeg -p data/raw
 | `submit --model M` | Fit on all sessions, predict the test set | `runs/<run>/test.npy`, `submissions/<run>.csv` |
 | `blend --runs a,b` | Average the probabilities of several runs | with `--out`: a run and a submission |
 | `compare --base a --new b` | Paired bootstrap over sessions (the adoption rule) | |
+| `train --model M` | Fit a LightGBM preset on all sessions and save it | `models/<run>/` |
+| `predict --model-dir models/<run>` | Write the submission from saved weights | `submissions/<run>-saved.csv` |
 
 Run each as `.venv/bin/python -m aura <command>`. Common options:
 
@@ -120,7 +127,7 @@ Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/mode
 
 | Preset | Description |
 |---|---|
-| `bag-gain4-noamp` | Band covariances, no EMG amplitude features, 3 boosters, 4 gain copies (current best) |
+| `bag-gain4-noamp` | Band covariances, no EMG amplitude features, 3 boosters, 4 gain copies (final model) |
 | `bag-bands-gain4` | The same with EMG amplitude features |
 | `lgbm-cov` | Default features + EMG log-covariance |
 | `lgbm` | Default feature groups |
@@ -154,7 +161,7 @@ Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/mode
   Submissions are validated and written atomically.
 - **Reproducible runs.** Each run records its settings, scores and git commit in `runs/<run>/meta.json`.
   The folds never change.
-- **Checks.** 47 tests (`pytest`) and `ruff` run before every commit.
+- **Checks.** 58 tests (`pytest`) and `ruff` run before every commit.
 
 ## Repository layout
 
@@ -178,6 +185,7 @@ Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/mode
 | [docs/DATA.md](docs/DATA.md) | Measured facts about the files, the protocol and the test |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, ports, errors, where new code goes |
 | [docs/DESIGN.md](docs/DESIGN.md) | Decisions and every result, failures included |
+| [SOLUTION.md](SOLUTION.md) | Write-up of the final model as the rules require from winners |
 
 ## Licences and data
 

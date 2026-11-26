@@ -61,3 +61,12 @@ Personal Kaggle entry (not Finkele work). Repository, docs and chat are in Engli
   (rules forbid private sharing of code outside a team). The owner makes it public later; before that,
   check nothing derived from the competition data is tracked.
 - Code licence: MIT (`LICENSE`).
+
+## Before making the repo public (after 2026-12-01, owner's call)
+
+1. `git ls-files` lists only code, docs, openspec, requirements and config: no `data/`, `runs/`, `models/`,
+   `submissions/`, `refs/` or `logs/` (checked clean on 2026-11-26).
+2. No raw signal rows or per-window values in docs (aggregate statistics only).
+3. The notebook review in DESIGN 5.10 names public notebooks only; nothing from them is copied.
+4. Weights in `models/` stay private: they are derived from the competition data and are delivered to
+   the host only if asked.

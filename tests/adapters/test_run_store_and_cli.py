@@ -114,6 +114,9 @@ def test_lgbm_save_load_round_trip_and_single_window_predictor(tmp_path):
     w = windows[0]
     pred = GesturePredictor(loaded).predict(w.emg + 1e5, w.imu + 3.0)
     assert pred.gesture in pred.probabilities and abs(sum(pred.probabilities.values()) - 1) < 1e-4
+    plain = GesturePredictor(loaded).predict(w.emg, w.imu)
+    assert plain.gesture == pred.gesture
+    assert np.allclose(list(plain.probabilities.values()), list(pred.probabilities.values()), atol=1e-4)
     with pytest.raises(FileNotFoundError):
         LgbmClassifier.load(tmp_path / "missing")
 

@@ -78,6 +78,8 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-gain4-noamp-aux` | noamp + 8 predicted hand-tracking values (curls, pinch, openness, thumb-up; out-of-session regressors) | c5 | 0.5 | 0.6400 | | | -0.011, CI [-0.026, +0.003]; pinch unchanged; rejected (DESIGN 5.13) |
 | `bag-gain4-noamp-rate` | noamp, frequency features at each window's own rate (150-300 rows/s) | c5 | 0.5 | 0.6405 | | | -0.010, CI [-0.021, +0.000]: the nominal rate is better; rejected |
 | `bag-gain4-noamp-big` | noamp, 31 leaves, min 10 per leaf, feature fraction 0.7 | c5 | 0.5 | 0.6456 | | | -0.005: capacity is not the limit |
+| `bag-gain4-noamp-ds2` | noamp minus the 20% most session-dependent columns (eta² session − eta² gesture, fitted in training) | c5 | 0.5 | 0.6600 | | | +0.009, CI [-0.008, +0.026]; **public LB 0.544 vs 0.610**: not adopted |
+| `bag-gain4-noamp-ds4` | as above, 40% dropped | c5 | 0.5 | 0.6446 | | | -0.006 |
 | blends of the noamp family | noamp + gain4 / + gain6 + notime / + aux | c5 | 0.5 | 0.6373-0.6524 | | | at most +0.0015: noise |
 | `bag-gain4-r800` | bag-bands-gain4, 800 rounds | c5 | 0.5 | 0.6429 | | | -0.003: no gain |
 | `bag5-gain6` | bag-bands-gain4 with 5 boosters and 6 gain copies | c5 | 0.5 | 0.6447 | | | -0.001, CI [-0.010, +0.006]: saturated |
@@ -259,6 +261,15 @@ every variant since `bag-gain4-noamp` lands within ±0.01 of it, the size of see
 confirm it: per-window sampling-rate correction of the frequency features (0.6405; the per-window rate
 estimate from bursty time stamps may be too noisy) and larger trees (0.6456).
 
+### 5.14 Session-robust feature selection: CV up, leaderboard down (2026-11-26)
+
+Dropping the columns whose variance is explained more by the session than by the gesture (fitted on the
+training folds only) gave the best CV yet at 20% (0.6600, +0.009, interval covering zero) and 0.6446 at
+40%. The 20% model scored 0.544 on the public leaderboard, 0.066 below `bag-gain4-noamp`, while the two
+files differ on 9% of actions. The selection is fitted to what separates the 28 training sessions, which
+need not be what separates the test people; CV cannot see that, because its held-out sessions come from
+the same pool. Not adopted; the final picks stay `bag-gain4-noamp` and `bag-bands-gain4`.
+
 ## 6. Ideas not yet tried
 
 - Per-window channel normalisation in the CNN, more crops, smaller network, seed averaging.
@@ -273,6 +284,7 @@ estimate from bursty time stamps may be too noisy) and larger trees (0.6456).
 |---|---|---|---|---|
 | 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
 | 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced: **prohibited** by the host FAQ; never a final pick |
+| 2026-11-26 | `bag-gain4-noamp-ds2.csv` | 0.660 | 0.544 | session-robust feature selection; -0.066 on the public LB despite +0.009 in CV; not a final pick |
 | 2026-11-25 | `bag-gain4-noamp.csv` | 0.651 | **0.610** | best legitimate public score; same as below without EMG amplitude features; 97% agreement |
 | 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | 0.588 | best legitimate public score; band covariances, 3-booster bag, 4 gain copies, arg-max |
 | 2026-11-25 | `lgbm-bands-x3.csv` | 0.635 | 0.542 | band covariances, 3 seeds, arg-max; -0.021 vs `lgbm-cov.csv` on the public LB despite +0.018 in CV |

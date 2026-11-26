@@ -62,3 +62,4 @@
 - [x] 11.3 Saved-model path (`train`, `predict`, `GesturePredictor`) and SOLUTION.md draft
 - [x] 11.4 Auxiliary hand-tracking targets: 0.6400 (-0.011), rejected; blends of the noamp family at most +0.0015 (MEASURED, DESIGN 5.13)
 - [x] 11.5 Per-window rate correction 0.6405 and larger trees 0.6456: both below 0.6509, rejected (MEASURED)
+- [x] 11.6 Session-robust feature selection: 20% drop CV 0.6600 but public LB 0.544 (vs 0.610); 40% drop 0.6446; not adopted (MEASURED, DESIGN 5.14)

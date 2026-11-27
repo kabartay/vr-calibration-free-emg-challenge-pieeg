@@ -79,6 +79,8 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-gain4-noamp-rate` | noamp, frequency features at each window's own rate (150-300 rows/s) | c5 | 0.5 | 0.6405 | | | -0.010, CI [-0.021, +0.000]: the nominal rate is better; rejected |
 | `bag-gain4-noamp-big` | noamp, 31 leaves, min 10 per leaf, feature fraction 0.7 | c5 | 0.5 | 0.6456 | | | -0.005: capacity is not the limit |
 | `bag-gain4-noamp-tta4` | noamp, probabilities averaged over the window and 4 per-channel gain copies of it (test-time, per window) | c5 | 0.5 | 0.6437 | | | -0.007, CI [-0.016, +0.001], 12/28 sessions losing; pinch 0.377 -> 0.364; rejected |
+| `bag-gain4-noamp-fine` | noamp + log-covariances in 10-20, 20-30, 70-90, 90-112 Hz (finer filter bank) | c5 | 0.5 | 0.6499 | | | -0.001, CI [-0.014, +0.012], 13/28 losing; pinch 0.377 -> 0.359; rejected |
+| `bag-gain4-noamp-joint` | noamp + log-map of the 14x14 correlation of EMG envelopes and IMU axes | c5 | 0.5 | 0.6437 | | | -0.007, CI [-0.025, +0.009], 16/28 losing; open +0.03, point -0.05; rejected |
 | `bag-gain4-noamp-ds2` | noamp minus the 20% most session-dependent columns (eta² session − eta² gesture, fitted in training) | c5 | 0.5 | 0.6600 | | | +0.009, CI [-0.008, +0.026]; **public LB 0.544 vs 0.610**: not adopted |
 | `bag-gain4-noamp-ds4` | as above, 40% dropped | c5 | 0.5 | 0.6446 | | | -0.006 |
 | blends of the noamp family | noamp + gain4 / + gain6 + notime / + aux | c5 | 0.5 | 0.6373-0.6524 | | | at most +0.0015: noise |
@@ -273,11 +275,12 @@ the same pool. Not adopted; the final picks stay `bag-gain4-noamp` and `bag-band
 
 ## 6. Ideas not yet tried
 
-- Per-window channel normalisation in the CNN, more crops, smaller network, seed averaging.
-- Blend LightGBM + CNN.
-- Covariance in more bands (filter bank) or of EMG and IMU together; recentring covariances per session (transductive).
-- LightGBM tuning (rounds, leaves) and seed averaging.
+- Per-window channel normalisation in the CNN, smaller network, seed averaging (the CNN family stalls at 0.50).
 - Label smoothing over the onset: the first part of a gesture segment may still be the transition.
+
+Tried and rejected on 2026-11-27: test-time gain averaging, a finer covariance filter bank, and the joint
+EMG-envelope/IMU correlation (results table). With these, about 15 arms have landed within +/-0.01 of
+`bag-gain4-noamp`; the feature family is saturated.
 
 ## 7. Submissions
 

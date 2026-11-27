@@ -42,6 +42,8 @@ _ENVELOPE_ROWS: Final[int] = 25  # about 0.11 s at 225 rows/s
 
 COV_BANDS_HZ: Final[tuple[tuple[float, float], ...]] = ((10, 30), (30, 45), (70, 112))
 """Sub-bands of the band covariances; 45-70 Hz is skipped because it holds 50/60 Hz mains hum."""
+FINE_COV_BANDS_HZ: Final[tuple[tuple[float, float], ...]] = ((10, 20), (20, 30), (70, 90), (90, 112))
+"""Narrower bands of the ``emg_cov_fine`` filter bank (added to :data:`COV_BANDS_HZ`, mains still skipped)."""
 _N_EMG: Final[int] = len(EMG_CHANNELS)
 
 
@@ -61,6 +63,10 @@ class FeatureConfig:
             range) and of the first and second half of the window (5 x 36 values).
         emg_shape: Shape of the activity, aimed at brief, light gestures such as pinch: percentiles of
             |x|/RMS per channel, and the attack/peak/decay of the smoothed envelope (13 + 40 values).
+        emg_cov_fine: Log-covariance in the narrower bands :data:`FINE_COV_BANDS_HZ` (4 x 36 values).
+        emg_imu_cov: Log-map of the 14x14 correlation matrix of the 8 smoothed EMG envelopes and the
+            6 IMU axes (105 values): which muscles work together with which motion. Correlation, so
+            free of per-channel EMG gain.
         emg_eigen: Sorted eigenvalue shares of the trace-normalised covariance (rotation-invariant, 8 values).
         exclude_mains: Leave 45-70 Hz (50 and 60 Hz mains hum, a recording-setup cue) out of the spectral
             shares and the median frequency.
@@ -80,6 +86,8 @@ class FeatureConfig:
     emg_cov: bool = False
     emg_cov_low: bool = False
     emg_cov_bands: bool = False
+    emg_cov_fine: bool = False
+    emg_imu_cov: bool = False
     emg_eigen: bool = False
     emg_shape: bool = False
     exclude_mains: bool = False
@@ -96,6 +104,8 @@ class FeatureConfig:
             or self.emg_cov
             or self.emg_cov_low
             or self.emg_cov_bands
+            or self.emg_cov_fine
+            or self.emg_imu_cov
             or self.emg_eigen
             or self.emg_shape
         ):
@@ -185,6 +195,12 @@ def feature_names(config: FeatureConfig) -> list[str]:
     if config.emg_cov_bands:
         parts = [f"band{lo:g}-{hi:g}" for lo, hi in COV_BANDS_HZ] + ["half1", "half2"]
         names += [f"emg_logcov_{p}_{a}_{b}" for p in parts for a, b in _upper_pairs(EMG_CHANNELS)]
+    if config.emg_cov_fine:
+        parts = [f"band{lo:g}-{hi:g}" for lo, hi in FINE_COV_BANDS_HZ]
+        names += [f"emg_logcov_{p}_{a}_{b}" for p in parts for a, b in _upper_pairs(EMG_CHANNELS)]
+    if config.emg_imu_cov:
+        joint = tuple(f"env_{c}" for c in EMG_CHANNELS) + IMU_CHANNELS
+        names += [f"logcorr_{a}_{b}" for a, b in _upper_pairs(joint)]
     if config.emg_eigen:
         names += [f"emg_eigshare_{i}" for i in range(_N_EMG)]
     if config.emg_shape:
@@ -257,6 +273,24 @@ def covariance_set(window: Window, config: FeatureConfig) -> np.ndarray:
         half = hp.shape[0] // 2
         mats += [normalised_covariance(hp[:half]), normalised_covariance(hp[half:])]
     return np.stack(mats) if mats else np.empty((0, _N_EMG, _N_EMG))
+
+
+def envelope_imu_correlation(hp: np.ndarray, imu: np.ndarray, shrinkage: float = 0.05) -> np.ndarray:
+    """Correlation matrix of the smoothed EMG envelopes and the IMU axes, ``(14, 14)``, shrunk to the identity.
+
+    Each channel is standardised first, so the matrix ignores per-channel gain and units; a flat
+    channel (zero spread) is left at zero and the shrinkage keeps the matrix positive definite.
+
+    Args:
+        hp: ``(n, 8)`` high-passed EMG.
+        imu: ``(n, 6)`` IMU rows.
+    """
+    envelope = np.sqrt(moving_average(hp**2, _ENVELOPE_ROWS))
+    x = np.hstack([envelope, imu.astype(np.float64)])
+    x = x - x.mean(axis=0)
+    x = x / np.maximum(x.std(axis=0), _EPS)
+    c = (x.T @ x) / max(x.shape[0], 1)
+    return (1 - shrinkage) * c + shrinkage * np.eye(c.shape[0])
 
 
 def band_pass(x: np.ndarray, rate: float, low: float, high: float) -> np.ndarray:
@@ -357,6 +391,12 @@ def window_features(window: Window, config: FeatureConfig) -> np.ndarray:
             out.append(log_covariance(band_pass(centred_emg, window_rate(window, config), lo, hi)))
         half = hp.shape[0] // 2
         out += [log_covariance(hp[:half]), log_covariance(hp[half:])]
+    if config.emg_cov_fine:
+        centred_emg = emg - emg.mean(axis=0)
+        for lo, hi in FINE_COV_BANDS_HZ:
+            out.append(log_covariance(band_pass(centred_emg, window_rate(window, config), lo, hi)))
+    if config.emg_imu_cov:
+        out.append(spd_log_vector(envelope_imu_correlation(hp, window.imu)))
     if config.emg_eigen:
         out.append(eigen_shares(hp))
     if config.emg_shape:

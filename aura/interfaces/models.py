@@ -246,6 +246,22 @@ PRESETS: Final[dict[str, Preset]] = {
         },
         "bag-gain4-noamp, predictions averaged over the window and 4 gain copies of it",
     ),
+    "bag-gain4-noamp-fine": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True, emg_cov_fine=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+        },
+        "bag-gain4-noamp + log-covariances in 4 narrower bands (filter bank)",
+    ),
+    "bag-gain4-noamp-joint": LgbmPreset(
+        {
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True, emg_imu_cov=True),
+            "n_seeds": 3,
+            "gain_copies": 4,
+        },
+        "bag-gain4-noamp + log-map of the EMG-envelope and IMU correlation matrix",
+    ),
     "bag-gain4-r800": LgbmPreset(
         {"features": _BANDS, "n_seeds": 3, "gain_copies": 4, "rounds": 800}, "bag-bands-gain4 with 800 rounds"
     ),

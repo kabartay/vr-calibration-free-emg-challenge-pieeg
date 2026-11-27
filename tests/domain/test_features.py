@@ -20,6 +20,7 @@ def test_names_match_vector_for_every_group_combination():
         FeatureConfig(emg_cov=True, emg_cov_low=True),
         FeatureConfig(emg_cov_bands=True, emg_eigen=True, exclude_mains=True),
         FeatureConfig(emg_shape=True),
+        FeatureConfig(emg_cov_fine=True, emg_imu_cov=True),
     ):
         assert window_features(_window(), config).shape == (len(feature_names(config)),)
 
@@ -86,3 +87,18 @@ def test_session_robust_columns_drop_the_session_column():
     groups, labels = np.repeat(np.arange(4), 30), np.tile(np.arange(6), 20)
     x = np.column_stack([labels + rng.normal(0, 0.3, 120), groups + rng.normal(0, 0.3, 120), rng.normal(size=120)])
     assert session_robust_columns(x, labels, groups, 1 / 3).tolist() == [0, 2]
+
+
+def test_fine_band_and_envelope_imu_features_ignore_per_channel_gain():
+    from aura.domain.windows import with_emg_gains
+
+    config = FeatureConfig(emg_amplitude=False, emg_pattern=False, emg_time=False, imu=False, emg_cov_fine=True,
+                           emg_imu_cov=True)  # fmt: skip
+    window = _window()
+    gains = np.exp(np.random.default_rng(1).normal(0, 0.5, 8))
+    plain = window_features(window, config)
+    assert np.isfinite(plain).all()
+    fine = 4 * 36
+    # The joint correlation matrix is free of per-channel gain; band covariances only of a common gain.
+    assert np.allclose(plain[fine:], window_features(with_emg_gains(window, gains), config)[fine:], atol=1e-4)
+    assert np.allclose(plain, window_features(_window(5.0), config), atol=1e-4)

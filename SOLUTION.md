@@ -1,7 +1,8 @@
 # Solution write-up
 
 The description the competition rules (section 9) require from prize winners. It covers the submitted
-model `bag-gain4-noamp` (public LB 0.610, 7-fold session-disjoint CV 0.651).
+model `bag-gain4-noamp` (public LB 0.610, 7-fold session-disjoint CV 0.651). The second final pick,
+`bag-bands-gain4`, differs only in one feature group; see section 9.
 
 ## 1. Summary
 
@@ -77,3 +78,14 @@ Our code: MIT. No external datasets or pretrained models.
 - No future samples, whole-recording statistics or batch processing: each window is processed alone.
 - The model needs the 8 EMG and 6 IMU channels of one 1.4 s window; it tolerates 165-250 rows/s
   (the training range) but assumes the channel order of the Aura band.
+
+## 9. Second final pick: `bag-bands-gain4`
+
+Public LB 0.588, CV 0.646. Identical to `bag-gain4-noamp` in every respect except that it also uses the
+EMG amplitude group: log RMS, log MAV, log waveform length and the log level of the low band per channel,
+plus the mean and maximum log RMS (34 values).
+
+- Train: `python -m aura train --model bag-bands-gain4` (writes `models/bag-bands-gain4/`).
+- Predict: `python -m aura predict --model-dir models/bag-bands-gain4`.
+- Measured 2026-11-27 on the same machine: training 143 s, prediction of the 348 test windows 0.4 s;
+  model 12 MB. `predict` from the saved weights reproduces the submitted file exactly (checked).

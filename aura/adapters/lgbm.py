@@ -2,7 +2,7 @@
 
 Contents:
     LgbmConfig: Booster, bagging, augmentation and preprocessing settings.
-    GainAugmenter: Deterministic per-channel gain copies of training windows.
+    GainAugmenter: Deterministic per-channel gain copies of windows (training and test-time).
     LgbmClassifier: The :class:`aura.application.ports.Classifier`, with ``save`` and ``load``.
 """
 
@@ -66,6 +66,8 @@ class LgbmConfig:
             predicted values as 8 extra features. Test-time inputs stay EMG/IMU only.
         recentre_cov: Replace the covariance features by covariances recentred on each recording's mean
             (:mod:`aura.domain.alignment`; per-file statistics, cannot run on a single live window).
+        tta_copies: At prediction, also score this many per-channel gain copies of each window
+            (``gain_jitter``, seeded by window id) and average the probabilities. Per window, so live-capable.
 
     Raises:
         ConfigError: If a count is not positive or ``gain_jitter`` is negative.
@@ -83,8 +85,11 @@ class LgbmConfig:
     recentre_cov: bool = False
     aux_stack: bool = False
     drop_session_features: float = 0.0
+    tta_copies: int = 0
 
     def __post_init__(self) -> None:
+        if self.tta_copies < 0:
+            raise ConfigError(f"tta_copies must be >= 0; got {self.tta_copies}")
         if self.rounds < 1 or self.n_seeds < 1 or self.gain_copies < 0 or self.gain_jitter < 0:
             raise ConfigError(
                 f"rounds and n_seeds must be >= 1, gain_copies >= 0, gain_jitter >= 0; got {self.rounds}, "
@@ -146,6 +151,20 @@ class GainAugmenter:
             aux=np.concatenate(aux) if aux else np.empty((0, train.aux.shape[1])),
         )
 
+    def gain_copy(self, windows: WindowSet, k: int, namespace: str = "") -> WindowSet:
+        """Copy ``k`` of every window (gains seeded by ``namespace + id``), with bookkeeping unchanged.
+
+        Unlike :meth:`augment` it needs no labels, so it serves test-time averaging.
+        """
+        return WindowSet(
+            windows=[
+                self._copy(w, f"{namespace}{wid}", k) for w, wid in zip(windows.windows, windows.ids, strict=True)
+            ],
+            ids=list(windows.ids),
+            groups=windows.groups,
+            labels=windows.labels,
+        )
+
     def _copy(self, window: Window, window_id: str, k: int) -> Window:
         copies = self._store.setdefault(window, [])
         while len(copies) <= k:
@@ -162,6 +181,14 @@ def _augmenter(copies: int, jitter: float, rotations: tuple[int, ...]) -> GainAu
     """Process-wide augmenter per setting, so folds share copies."""
     key = (copies, jitter, rotations)
     return _AUGMENTERS.setdefault(key, GainAugmenter(copies, jitter, rotations))
+
+
+_TTA_AUGMENTERS: dict[float, GainAugmenter] = {}
+
+
+def _tta_augmenter(jitter: float) -> GainAugmenter:
+    """Process-wide test-time augmenter per jitter (copies and their features are cached)."""
+    return _TTA_AUGMENTERS.setdefault(jitter, GainAugmenter(0, jitter))
 
 
 BUNDLE_VERSION: Final[int] = 1
@@ -300,6 +327,16 @@ class LgbmClassifier:
         """
         if not self.boosters:
             raise NotFittedError(f"{self.name}: call fit() before predict_proba()")
+        probs = self._predict_once(windows)
+        if self.config.tta_copies:
+            tta = _tta_augmenter(self.config.gain_jitter)
+            for k in range(self.config.tta_copies):
+                probs = probs + self._predict_once(tta.gain_copy(windows, k, namespace="tta:"))
+            probs = probs / (self.config.tta_copies + 1)
+        return probs
+
+    def _predict_once(self, windows: WindowSet) -> np.ndarray:
+        """Mean booster probabilities for the windows as given."""
         x = self._matrix(windows)
         if self.keep is not None:
             x = x[:, self.keep]

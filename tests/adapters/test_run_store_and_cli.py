@@ -139,3 +139,26 @@ def test_aux_stack_fits_saves_and_loads(tmp_path):
     loaded = LgbmClassifier.load(tmp_path / "m")
     test = WindowSet(windows=windows[:5], ids=list("abcde"), groups=np.zeros(5, dtype=int))
     assert np.allclose(loaded.predict_proba(test), model.predict_proba(test))
+
+
+def test_test_time_gain_averaging_is_deterministic_and_saved(tmp_path):
+    from dataclasses import replace
+
+    from aura.adapters.lgbm import LgbmClassifier, LgbmConfig
+
+    windows = [_window(i) for i in range(30)]
+    ws = WindowSet(windows=windows, ids=[str(i) for i in range(30)], groups=np.arange(30) % 3, labels=np.arange(30) % 6)
+    cfg = LgbmConfig(features=FeatureConfig(emg_cov=True), rounds=5, tta_copies=3)
+    cfg.params = {**cfg.params, "min_data_in_leaf": 2}
+    model = LgbmClassifier(cfg, "tta")
+    model.fit(ws)
+    probs = model.predict_proba(ws)
+    assert np.allclose(probs.sum(axis=1), 1.0)
+    assert np.allclose(probs, model.predict_proba(ws))
+    plain = LgbmClassifier(replace(cfg, tta_copies=0), "plain")
+    plain.boosters = model.boosters
+    assert not np.allclose(probs, plain.predict_proba(ws))
+    model.save(tmp_path / "m")
+    loaded = LgbmClassifier.load(tmp_path / "m")
+    assert loaded.config.tta_copies == 3
+    assert np.allclose(loaded.predict_proba(ws), probs)

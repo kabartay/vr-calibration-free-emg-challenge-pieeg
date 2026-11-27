@@ -78,6 +78,7 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-gain4-noamp-aux` | noamp + 8 predicted hand-tracking values (curls, pinch, openness, thumb-up; out-of-session regressors) | c5 | 0.5 | 0.6400 | | | -0.011, CI [-0.026, +0.003]; pinch unchanged; rejected (DESIGN 5.13) |
 | `bag-gain4-noamp-rate` | noamp, frequency features at each window's own rate (150-300 rows/s) | c5 | 0.5 | 0.6405 | | | -0.010, CI [-0.021, +0.000]: the nominal rate is better; rejected |
 | `bag-gain4-noamp-big` | noamp, 31 leaves, min 10 per leaf, feature fraction 0.7 | c5 | 0.5 | 0.6456 | | | -0.005: capacity is not the limit |
+| `bag-gain4-noamp-tta4` | noamp, probabilities averaged over the window and 4 per-channel gain copies of it (test-time, per window) | c5 | 0.5 | 0.6437 | | | -0.007, CI [-0.016, +0.001], 12/28 sessions losing; pinch 0.377 -> 0.364; rejected |
 | `bag-gain4-noamp-ds2` | noamp minus the 20% most session-dependent columns (eta² session − eta² gesture, fitted in training) | c5 | 0.5 | 0.6600 | | | +0.009, CI [-0.008, +0.026]; **public LB 0.544 vs 0.610**: not adopted |
 | `bag-gain4-noamp-ds4` | as above, 40% dropped | c5 | 0.5 | 0.6446 | | | -0.006 |
 | blends of the noamp family | noamp + gain4 / + gain6 + notime / + aux | c5 | 0.5 | 0.6373-0.6524 | | | at most +0.0015: noise |

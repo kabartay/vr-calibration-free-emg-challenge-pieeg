@@ -279,6 +279,14 @@ PRESETS: Final[dict[str, Preset]] = {
     "lr-cov": SklearnPreset(
         {"learner": "logistic", "features": FeatureConfig(emg_cov=True)}, "logistic regression, lgbm-cov features"
     ),
+    "hgb-gain4-noamp": SklearnPreset(
+        {
+            "learner": "hist_gb",
+            "features": FeatureConfig(emg_amplitude=False, emg_cov=True, emg_cov_bands=True),
+            "gain_copies": 4,
+        },
+        "scikit-learn histogram gradient boosting on the bag-gain4-noamp features and gain copies (blend partner)",
+    ),
     "cnn": CnnPreset(description="residual 1-D CNN, EMG + IMU"),
     "cnn-shift1": CnnPreset({"channel_shift": 1}, "CNN with random rotation of the EMG channels by one"),
     "cnn-emg": CnnPreset({"use_imu": False}, "CNN on EMG only"),

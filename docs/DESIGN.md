@@ -81,6 +81,8 @@ segment). "Balanced" = the same probabilities with the per-session balanced deci
 | `bag-gain4-noamp-tta4` | noamp, probabilities averaged over the window and 4 per-channel gain copies of it (test-time, per window) | c5 | 0.5 | 0.6437 | | | -0.007, CI [-0.016, +0.001], 12/28 sessions losing; pinch 0.377 -> 0.364; rejected |
 | `bag-gain4-noamp-fine` | noamp + log-covariances in 10-20, 20-30, 70-90, 90-112 Hz (finer filter bank) | c5 | 0.5 | 0.6499 | | | -0.001, CI [-0.014, +0.012], 13/28 losing; pinch 0.377 -> 0.359; rejected |
 | `bag-gain4-noamp-joint` | noamp + log-map of the 14x14 correlation of EMG envelopes and IMU axes | c5 | 0.5 | 0.6437 | | | -0.007, CI [-0.025, +0.009], 16/28 losing; open +0.03, point -0.05; rejected |
+| `hgb-gain4-noamp` | scikit-learn HistGradientBoosting (400 iterations, 15 leaves, feature fraction 0.5) on the noamp features and 4 gain copies | c5 | 0.5 | 0.6400 | | | -0.011 alone; pinch 0.30; 45 min of CV on a busy machine |
+| `blend-noamp-hgb31` | 3:1 blend of `bag-gain4-noamp` and `hgb-gain4-noamp` (1:1 0.6471, 2:1 0.6531) | c5 | 0.5 | 0.6547 | | | +0.004, CI [-0.004, +0.011], 6/28 losing; weight chosen on the same OOF; not adopted |
 | `bag-gain4-noamp-ds2` | noamp minus the 20% most session-dependent columns (eta² session − eta² gesture, fitted in training) | c5 | 0.5 | 0.6600 | | | +0.009, CI [-0.008, +0.026]; **public LB 0.544 vs 0.610**: not adopted |
 | `bag-gain4-noamp-ds4` | as above, 40% dropped | c5 | 0.5 | 0.6446 | | | -0.006 |
 | blends of the noamp family | noamp + gain4 / + gain6 + notime / + aux | c5 | 0.5 | 0.6373-0.6524 | | | at most +0.0015: noise |
@@ -278,8 +280,9 @@ the same pool. Not adopted; the final picks stay `bag-gain4-noamp` and `bag-band
 - Per-window channel normalisation in the CNN, smaller network, seed averaging (the CNN family stalls at 0.50).
 - Label smoothing over the onset: the first part of a gesture segment may still be the transition.
 
-Tried and rejected on 2026-11-27: test-time gain averaging, a finer covariance filter bank, and the joint
-EMG-envelope/IMU correlation (results table). With these, about 15 arms have landed within +/-0.01 of
+Tried and rejected on 2026-11-27/28: test-time gain averaging, a finer covariance filter bank, the joint
+EMG-envelope/IMU correlation, and a second boosting library in a blend (results table; XGBoost and
+CatBoost were not installed). With these, about 15 arms have landed within +/-0.01 of
 `bag-gain4-noamp`; the feature family is saturated.
 
 ## 7. Submissions

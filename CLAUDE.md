@@ -57,12 +57,12 @@ Personal Kaggle entry (not Finkele work). Repository, docs and chat are in Engli
 ## Git
 
 - Author `mukharbek.organokov@gmail.com`. No Claude or AI attribution trailers.
-- Remote github.com/kabartay/vr-calibration-free-emg-challenge-pieeg is PRIVATE until the competition ends
-  (rules forbid private sharing of code outside a team). The owner makes it public later; before that,
-  check nothing derived from the competition data is tracked.
+- Remote github.com/kabartay/vr-calibration-free-emg-challenge-pieeg is PUBLIC since 2026-11-30 22:39 UTC
+  (owner's decision, after the checklist below passed on files and full history). Keep it that way: never
+  commit anything derived from the competition data.
 - Code licence: MIT (`LICENSE`).
 
-## Before making the repo public (after 2026-12-01, owner's call)
+## Publication checklist (passed 2026-11-30 before going public; keep it true)
 
 1. `git ls-files` lists only code, docs, openspec, requirements and config: no `data/`, `runs/`, `models/`,
    `submissions/`, `refs/` or `logs/` (checked clean on 2026-11-26).

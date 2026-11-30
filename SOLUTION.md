@@ -1,8 +1,10 @@
 # Solution write-up
 
 The description the competition rules (section 9) require from prize winners. It covers the submitted
-model `bag-gain4-noamp` (public LB 0.610, 7-fold session-disjoint CV 0.651). The second final pick,
-`bag-bands-gain4`, differs only in one feature group; see section 9.
+model `bag-gain4-noamp` (public LB 0.610, 7-fold session-disjoint CV 0.651), our final pick. The other
+final pick, `public-csp-krr.csv` (public 0.805), is the output of a public pipeline we did not write
+(credited in README and DESIGN 5.15); this write-up does not describe it. Section 9 keeps our earlier
+second pick `bag-bands-gain4` for reference.
 
 ## 1. Summary
 
@@ -79,7 +81,7 @@ Our code: MIT. No external datasets or pretrained models.
 - The model needs the 8 EMG and 6 IMU channels of one 1.4 s window; it tolerates 165-250 rows/s
   (the training range) but assumes the channel order of the Aura band.
 
-## 9. Second final pick: `bag-bands-gain4`
+## 9. Earlier second pick: `bag-bands-gain4` (final pick until 2026-11-30)
 
 Public LB 0.588, CV 0.646. Identical to `bag-gain4-noamp` in every respect except that it also uses the
 EMG amplitude group: log RMS, log MAV, log waveform length and the log level of the low band per channel,

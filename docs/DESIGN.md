@@ -275,6 +275,24 @@ files differ on 9% of actions. The selection is fitted to what separates the 28 
 need not be what separates the test people; CV cannot see that, because its held-out sessions come from
 the same pool. Not adopted; the final picks stay `bag-gain4-noamp` and `bag-bands-gain4`.
 
+### 5.15 The public per-file pipeline (2026-11-30)
+
+Eleven public notebooks new or re-run since 5.10 were pulled and read as text. Every public score near
+0.80 (0.805, 0.827 disclosed by other teams) comes from arsen123's Apache-2.0 package
+`aura-emg-batch-csp-source`: per-file channel scaling and covariance whitening, multi-band and OVR-CSP
+covariance features rank-normalised within each file, RBF kernel ridge with per-file MMD source weights,
+and smoothing of each window's probabilities with its two nearest neighbours in the same file. The one
+new notebook that classifies each window independently reports 0.498 on held-out recordings, below our
+0.651. Per-file statistics are allowed with disclosure (COMPETITION.md) but fail the single-window live
+check, which only the prize teams face.
+
+With about five hours left the owner chose a hedge: submit the output of
+`ahmednourallah/aura-emg-public-pipeline` (run 2026-11-30, public 0.80508, 81% agreement with
+`bag-gain4-noamp`) and pick it together with our own `bag-gain4-noamp`, dropping `bag-bands-gain4`. The
+file is not our work: it is credited here, in the README and in the submission message, and no code from
+it is in this repository. Improving it (their winsorisation clip 4 instead of 8, reported +0.016) needed
+about an hour of Kaggle CPU per run without our own validation, so it was not tried.
+
 ## 6. Ideas not yet tried
 
 - Per-window channel normalisation in the CNN, smaller network, seed averaging (the CNN family stalls at 0.50).
@@ -289,11 +307,12 @@ CatBoost were not installed). With these, about 15 arms have landed within +/-0.
 
 | Date | File | CV | Public LB | Note |
 |---|---|---|---|---|
+| 2026-11-30 | `public-csp-krr.csv` | | **0.805** | public per-file pipeline output, not our work (DESIGN 5.15); **final pick** |
 | 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
 | 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced: **prohibited** by the host FAQ; never a final pick |
 | 2026-11-26 | `bag-gain4-noamp-ds2.csv` | 0.660 | 0.544 | session-robust feature selection; -0.066 on the public LB despite +0.009 in CV; not a final pick |
 | 2026-11-25 | `bag-gain4-noamp.csv` | 0.651 | **0.610** | best legitimate public score; same as below without EMG amplitude features; 97% agreement |
-| 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | 0.588 | best legitimate public score; band covariances, 3-booster bag, 4 gain copies, arg-max |
+| 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | 0.588 | final pick until 2026-11-30; band covariances, 3-booster bag, 4 gain copies, arg-max |
 | 2026-11-25 | `lgbm-bands-x3.csv` | 0.635 | 0.542 | band covariances, 3 seeds, arg-max; -0.021 vs `lgbm-cov.csv` on the public LB despite +0.018 in CV |
 
 The public split is small (at most 288 scored actions after the overlap exclusion, likely a fraction of

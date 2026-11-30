@@ -72,8 +72,16 @@ Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DA
 | **− EMG amplitude features (`bag-gain4-noamp`, final)** | **0.651** | **0.610** |
 | − 20% most session-dependent features (`bag-gain4-noamp-ds2`) | 0.660 | 0.544 |
 | `lgbm-cov` rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 |
+| Public per-file pipeline, not our work (`public-csp-krr.csv`, see below) | | 0.805 |
 
-- **Final picks**: `bag-gain4-noamp.csv` and `bag-bands-gain4.csv`, both per-window and rule-compliant.
+- **Final picks** (2026-11-30, owner's decision): `bag-gain4-noamp.csv` (our model, per-window,
+  live-capable) and `public-csp-krr.csv` (public 0.805), the output of a public pipeline we did not write.
+- **Disclosure for `public-csp-krr.csv`**: produced by the public Kaggle notebook
+  `ahmednourallah/aura-emg-public-pipeline` (run of 2026-11-30), which uses the Apache-2.0 source package
+  `arsen123/aura-emg-batch-csp-source`. It uses per-file statistics of the test inputs (channel scaling,
+  covariance whitening, rank normalisation, per-file source weights, same-file neighbour smoothing of
+  predictions), which the host allows with disclosure; it cannot classify a single live window. No code
+  from it is in this repository ([DESIGN 5.15](docs/DESIGN.md#515-the-public-per-file-pipeline-2026-11-30)).
 - **CV tracks the leaderboard** to within about 0.06, but stops being a reliable guide below that:
   session-robust feature selection gained 0.009 in CV and lost 0.066 publicly
   ([DESIGN 5.14](docs/DESIGN.md#514-session-robust-feature-selection-cv-up-leaderboard-down-2026-11-26)).

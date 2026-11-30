@@ -287,7 +287,7 @@ new notebook that classifies each window independently reports 0.498 on held-out
 check, which only the prize teams face.
 
 With about five hours left the owner chose a hedge: submit the output of
-`ahmednourallah/aura-emg-public-pipeline` (run 2026-11-30, public 0.80508, 81% agreement with
+`ahmednourallah/aura-emg-public-pipeline` (run 2026-11-30, later renamed `0-805-aura-emg-honest-pipeline-why-your-cv-lies` with identical code; public 0.80508, 81% agreement with
 `bag-gain4-noamp`) and pick it together with our own `bag-gain4-noamp`, dropping `bag-bands-gain4`. The
 file is not our work: it is credited here, in the README and in the submission message, and no code from
 it is in this repository. Improving it (their winsorisation clip 4 instead of 8, reported +0.016) needed

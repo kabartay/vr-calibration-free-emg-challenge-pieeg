@@ -77,7 +77,7 @@ Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DA
 - **Final picks** (2026-11-30, owner's decision): `bag-gain4-noamp.csv` (our model, per-window,
   live-capable) and `public-csp-krr.csv` (public 0.805), the output of a public pipeline we did not write.
 - **Disclosure for `public-csp-krr.csv`**: produced by the public Kaggle notebook
-  `ahmednourallah/aura-emg-public-pipeline` (run of 2026-11-30), which uses the Apache-2.0 source package
+  `ahmednourallah/aura-emg-public-pipeline` (run of 2026-11-30; renamed that evening to `ahmednourallah/0-805-aura-emg-honest-pipeline-why-your-cv-lies`, same code), which uses the Apache-2.0 source package
   `arsen123/aura-emg-batch-csp-source`. It uses per-file statistics of the test inputs (channel scaling,
   covariance whitening, rank normalisation, per-file source weights, same-file neighbour smoothing of
   predictions), which the host allows with disclosure; it cannot classify a single live window. No code

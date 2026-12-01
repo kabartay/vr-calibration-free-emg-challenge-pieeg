@@ -10,6 +10,7 @@ Media gallery:             pipeline.png, public_vs_private.png, cv_vs_leaderboar
 Tags (2-5):                LightGBM, Signal Processing, Feature Engineering, Classification (pick from the editor's list)
 Images below load from the public GitHub repo. If the editor does not render external images, upload
 docs/figures/pipeline.png, public_vs_private.png and cv_vs_leaderboard.png with its image button and replace the URLs.
+Figures: .venv/bin/python scripts/writeup/make_figures.py (byte-identical rebuild).
 Links: the GitHub repo. Files: none (weights are derived from the competition data and stay private).
 -->
 

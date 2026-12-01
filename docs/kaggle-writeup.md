@@ -13,36 +13,38 @@ docs/figures/pipeline.png, public_vs_private.png and cv_vs_leaderboard.png with 
 Links: the GitHub repo. Files: none (weights are derived from the competition data and stay private).
 -->
 
-## Summary
+## TL;DR
 
-A LightGBM classifier on hand-crafted features of each 1.4 s window, classified one window at a time: no calibration, no per-file statistics, no test-time adaptation.
+- **Private 0.671** (final score), from our hedge pick: a public per-file pipeline, disclosed below.
+- **Our own model: private 0.661, CV 0.651, public 0.610.** It is a per-window LightGBM with no calibration, no per-file statistics and no test-time adaptation.
+- **The lesson:** our 7-fold session-disjoint CV predicted the private board. The public board (at most 288 actions) did not, and neither did per-file adaptation.
 
-- **Private LB 0.671**, from our second pick (a public per-file pipeline, disclosed below). Our own model scored **0.661**.
-- **7-fold session-disjoint CV 0.651** for our own model, 0.010 from its private score. Its public score was 0.610.
-- **No external data and no pretrained model.**
+Code and a design log with every run, failures included: https://github.com/kabartay/vr-calibration-free-emg-challenge-pieeg
 
-Code and the design log with every run, failures included: https://github.com/kabartay/vr-calibration-free-emg-challenge-pieeg
+## The problem
 
-![Pipeline](https://raw.githubusercontent.com/kabartay/vr-calibration-free-emg-challenge-pieeg/main/docs/figures/pipeline.png)
-*Each window is classified on its own. Gain augmentation is used in training only.*
+The test wearers never appear in training, and no calibration data is given. The model has to handle a new arm, new electrode contact and a new strap position from one 1.4 s window. We treated that as the whole problem: every design choice below either removes wearer-specific information or simulates a new wearer.
 
 ## The model
 
-- **Features (numpy only):**
-  - EMG pattern features that do not depend on amplitude: RMS shares, inter-channel correlations, zero crossings, Hjorth parameters and spectral band shares.
-  - IMU motion statistics.
-  - Log-Euclidean tangent vectors of trace-normalised 8×8 EMG covariances. They cover the 10-30, 30-45 and 70-112 Hz bands (45-70 Hz holds mains hum) and each half of the window.
-- **Wearer invariance:** absolute EMG amplitude features are left out. Every training window also gets 4 copies, with each EMG channel multiplied by exp(N(0, 0.3)), to mimic a new wearer's electrode contact.
-- **Crops:** test windows are cut from the centre of each guided segment, so training crops cluster around the centre too.
-- **Learner:** LightGBM, 400 rounds, 15 leaves, class weights, three seeds averaged; the prediction is the arg-max.
+![Pipeline](https://raw.githubusercontent.com/kabartay/vr-calibration-free-emg-challenge-pieeg/main/docs/figures/pipeline.png)
+
+*Each 1.4 s window is classified on its own. Gain augmentation is used in training only.*
+
+- **No absolute amplitude.** EMG level depends on skin, fat and strap tension more than on the gesture, so the EMG features are relative: RMS shares across channels, inter-channel correlations, zero crossings, Hjorth parameters and spectral band shares.
+- **Spatial structure.** Log-Euclidean tangent vectors of trace-normalised 8×8 EMG covariances, for the 10-30, 30-45 and 70-112 Hz bands (45-70 Hz holds mains hum) and for each half of the window.
+- **Motion.** IMU statistics per axis and of the accelerometer and gyroscope norms.
+- **A simulated new wearer.** Each training window gets 4 copies with every EMG channel multiplied by exp(N(0, 0.3)), mimicking different electrode contact.
+- **Matching crops.** Test windows are cut from the centre of each guided segment, so training crops cluster around the centre too.
+- **Learner.** LightGBM (400 rounds, 15 leaves, class weights), three seeds averaged; the prediction is the arg-max. Inference takes under 2 ms a window on a CPU.
 
 ## Validation came first
 
-- **Split:** 7 folds of 4 sessions each, scoring one centre crop per segment (1,679 windows).
-- **Adoption rule, fixed in advance:** a paired bootstrap over sessions. A change was adopted only if the 95% interval was above zero and more sessions gained than lost.
-- **Saturation:** about 15 later variants all landed within ±0.01 of each other. They included fine sub-bands, EMG-IMU coupling, test-time gain averaging and other gradient-boosting learners.
+- **Split:** 7 folds of 4 sessions each, never sharing a session, scoring one centre crop per segment (1,679 windows).
+- **Adoption rule, fixed in advance:** a paired bootstrap over sessions. A change was kept only if the 95% interval was above zero and more sessions gained than lost.
+- **Saturation:** the last ~15 variants all landed within ±0.01 of each other: finer sub-bands, EMG-IMU coupling, test-time gain averaging and other gradient-boosting learners. The feature family had run out.
 
-## Final picks and what happened
+## What the leaderboard did
 
 | File | CV | Public | Private |
 |---|---|---|---|
@@ -53,17 +55,19 @@ Code and the design log with every run, failures included: https://github.com/ka
 | Rebalanced to the protocol's class mix (not allowed, analysis only) | 0.717 | 0.716 | 0.656 |
 
 ![Public vs private](https://raw.githubusercontent.com/kabartay/vr-calibration-free-emg-challenge-pieeg/main/docs/figures/public_vs_private.png)
+
 *All seven submissions. The per-file pipeline fell from 0.805 to 0.671, and our worst public file became our best private one.*
 
 ![CV vs leaderboard](https://raw.githubusercontent.com/kabartay/vr-calibration-free-emg-challenge-pieeg/main/docs/figures/cv_vs_leaderboard.png)
+
 *Our five arg-max models. Private scores land near CV; public scores sit below it.*
 
 ## Lessons
 
-- **CV predicted private; the public split did not.** The public board ordered our own files almost at random.
-- **Per-file adaptation did not transfer.** It looked like a large gain on public, then fell to 0.671 on private. Protocol rebalancing lost even more: its private score of 0.656 is below the plain arg-max models.
-- **Pick by CV, and blend close models.** `lgbm-bands-x3` against `bag-gain4-noamp` was a 0.016 CV difference whose interval crossed zero, so the choice between them was a coin toss. Averaging the two would have cut that variance.
+1. **Trust a CV that mirrors the test split.** Holding out whole sessions put our private scores near CV. The public board ordered our own files almost at random.
+2. **Transductive gains on a small public split are mostly fit to that split.** Per-file adaptation fell from 0.805 to 0.671. Rebalancing to the protocol's class mix fell from 0.716 to 0.656, below the plain arg-max models.
+3. **Pick by CV, and blend close models.** `lgbm-bands-x3` and `bag-gain4-noamp` differed by 0.016 CV with an interval through zero, so choosing between them was a coin toss. Averaging the two would have cut that variance; we would do that next time.
 
 ## Disclosure
 
-Our second final pick is the output of a public notebook that uses per-file statistics of the test inputs (no labels). The notebook is [aura-emg-batch-csp-source](https://www.kaggle.com/code/arsen123/aura-emg-batch-csp-source) by arsen123 (Apache-2.0), run through ahmednourallah's public pipeline notebook. We did not write it, and it is not described above.
+Our second final pick is the output of arsen123's public notebook `aura-emg-batch-csp-source` (Apache-2.0), run through ahmednourallah's public pipeline notebook. It uses per-file statistics of the test inputs (no labels). We did not write it and it is not described above. No external data or pretrained models were used anywhere.

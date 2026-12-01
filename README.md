@@ -5,10 +5,12 @@
 ![LightGBM 4.7](https://img.shields.io/badge/LightGBM-4.7-blue.svg)
 ![PyTorch 2.15](https://img.shields.io/badge/PyTorch-2.15-blue.svg)
 ![Tests](https://img.shields.io/badge/tests-60%20passing-brightgreen.svg)
+[![DOI](https://img.shields.io/badge/DOI-10.34740%2FKAGGLE%2FW%2F129730-blue.svg)](https://doi.org/10.34740/kaggle/w/129730)
 
 A personal entry to the Kaggle competition
 [Aura: Calibration-Free EMG Challenge](https://www.kaggle.com/competitions/vr-calibration-free-emg-challenge-pieeg),
 sponsored by PiEEG.
+Solution write-up on Kaggle: https://www.kaggle.com/competitions/vr-calibration-free-emg-challenge-pieeg/writeups/trust-your-session-disjoint-cv (source: [docs/kaggle-writeup.md](docs/kaggle-writeup.md)).
 
 ## The task
 
@@ -32,6 +34,7 @@ sponsored by PiEEG.
 - [Repository layout](#repository-layout)
 - [Documentation](#documentation)
 - [Licences and data](#licences-and-data)
+- [Citation](#citation)
 
 ## Approach
 
@@ -205,6 +208,7 @@ Presets (`--model`), defined in [aura/interfaces/models.py](aura/interfaces/mode
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, ports, errors, where new code goes |
 | [docs/DESIGN.md](docs/DESIGN.md) | Decisions and every result, failures included |
 | [SOLUTION.md](SOLUTION.md) | Write-up of the final model as the rules require from winners |
+| [docs/kaggle-writeup.md](docs/kaggle-writeup.md) | Source of the published Kaggle write-up; figures in `docs/figures/` |
 
 ## Licences and data
 
@@ -227,3 +231,19 @@ discussion before the entry deadline.
 
 - Use is limited to this competition (rules, section 6).
 - It is never committed or uploaded; `data/`, `runs/` and `submissions/` are git-ignored.
+
+## Citation
+
+Kaggle solution write-up, DOI [10.34740/KAGGLE/W/129730](https://doi.org/10.34740/kaggle/w/129730):
+
+```bibtex
+@article{mukharbek_organokov_2026,
+  title={Private 0.671: per-window LightGBM; session-disjoint CV beat the public LB},
+  url={https://www.kaggle.com/w/129730},
+  DOI={10.34740/KAGGLE/W/129730},
+  journal={Kaggle},
+  publisher={Kaggle},
+  author={Mukharbek Organokov},
+  year={2026}
+}
+```

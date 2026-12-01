@@ -4,7 +4,7 @@
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![LightGBM 4.7](https://img.shields.io/badge/LightGBM-4.7-blue.svg)
 ![PyTorch 2.15](https://img.shields.io/badge/PyTorch-2.15-blue.svg)
-![Tests](https://img.shields.io/badge/tests-58%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-60%20passing-brightgreen.svg)
 
 A personal entry to the Kaggle competition
 [Aura: Calibration-Free EMG Challenge](https://www.kaggle.com/competitions/vr-calibration-free-emg-challenge-pieeg),
@@ -19,7 +19,7 @@ sponsored by PiEEG.
 | **Output** | One of six gestures: `rest`, `fist`, `open`, `pinch`, `point`, `thumb-up` |
 | **Catch** | Test participants are absent from the 28 training sessions; no per-user calibration |
 | **Metric** | Macro F1 over the six classes, 348 test actions |
-| **Deadline** | 2026-12-01 00:00 UTC |
+| **Deadline** | 2026-12-01 00:00 UTC (closed; final private score 0.671) |
 
 ## Contents
 
@@ -62,17 +62,28 @@ Three facts from the data shaped the pipeline (details in [docs/DATA.md](docs/DA
 
 ## Results
 
-| Run | CV macro F1 | Public LB |
-|---|---|---|
-| LightGBM, crops at 0 / 0.5 / 1 | 0.547 | |
-| LightGBM, centre-heavy crops | 0.588 | |
-| + log-covariance features (`lgbm-cov`) | 0.617 | 0.563 |
-| + sub-band covariances, 3 seeds (`lgbm-bands-x3`) | 0.635 | 0.542 |
-| + per-channel gain augmentation, 3-booster bag (`bag-bands-gain4`) | 0.646 | 0.588 |
-| **− EMG amplitude features (`bag-gain4-noamp`, final)** | **0.651** | **0.610** |
-| − 20% most session-dependent features (`bag-gain4-noamp-ds2`) | 0.660 | 0.544 |
-| `lgbm-cov` rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 |
-| Public per-file pipeline, not our work (`public-csp-krr.csv`, see below) | | 0.805 |
+The competition closed on 2026-12-01 00:00 UTC. Private scores are final; the private rank was not yet
+published when this was written.
+
+| Run | CV macro F1 | Public LB | Private LB |
+|---|---|---|---|
+| LightGBM, crops at 0 / 0.5 / 1 | 0.547 | | |
+| LightGBM, centre-heavy crops | 0.588 | | |
+| + log-covariance features (`lgbm-cov`) | 0.617 | 0.563 | 0.612 |
+| + sub-band covariances, 3 seeds (`lgbm-bands-x3`) | 0.635 | 0.542 | **0.700** |
+| + per-channel gain augmentation, 3-booster bag (`bag-bands-gain4`) | 0.646 | 0.588 | 0.657 |
+| **− EMG amplitude features (`bag-gain4-noamp`, final pick)** | **0.651** | 0.610 | 0.661 |
+| − 20% most session-dependent features (`bag-gain4-noamp-ds2`) | 0.660 | 0.544 | 0.617 |
+| `lgbm-cov` rebalanced to the protocol's class mix (prohibited, analysis only) | 0.717 | 0.716 | 0.656 |
+| Public per-file pipeline, not our work (`public-csp-krr.csv`, final pick) | | 0.805 | **0.671** |
+
+- **Final result: 0.671 private** (the better of the two picks). Our own model scored 0.661 private,
+  0.010 from its CV of 0.651; the public per-file pipeline fell from 0.805 public to 0.671 private.
+- **CV predicted the private score; the public leaderboard did not.** Across our seven submissions the
+  public split (at most 288 scored actions) ranked them almost at random: the file with the worst public
+  score of our own models (`lgbm-bands-x3`, 0.542) had the best private score (0.700), and the banned
+  rebalancing that led publicly (0.716) scored 0.656 privately
+  ([DESIGN 5.16](docs/DESIGN.md#516-final-scores-2026-12-01)).
 
 - **Final picks** (2026-11-30, owner's decision): `bag-gain4-noamp.csv` (our model, per-window,
   live-capable) and `public-csp-krr.csv` (public 0.805), the output of a public pipeline we did not write.

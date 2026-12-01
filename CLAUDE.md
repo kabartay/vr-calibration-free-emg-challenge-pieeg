@@ -12,7 +12,7 @@ Personal Kaggle entry (not Finkele work). Repository, docs and chat are in Engli
 
 ## Competition essentials
 
-- Final deadline 2026-12-01 00:00 UTC. Metric macro F1 over six gestures. CSV upload, no notebook.
+- CLOSED 2026-12-01 00:00 UTC (final private 0.671, DESIGN 5.16). Metric macro F1 over six gestures. CSV upload, no notebook.
 - 5 submissions a day, 2 final picks. Ask the owner before every Kaggle submission unless told to submit freely.
 - Test windows are 1.4 s cut from the CENTRE of each guided segment (DESIGN 2026-11-24): evaluate on
   `--eval-position 0.5`.

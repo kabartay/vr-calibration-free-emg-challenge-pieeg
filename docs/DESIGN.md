@@ -293,6 +293,25 @@ file is not our work: it is credited here, in the README and in the submission m
 it is in this repository. Improving it (their winsorisation clip 4 instead of 8, reported +0.016) needed
 about an hour of Kaggle CPU per run without our own validation, so it was not tried.
 
+### 5.16 Final scores (2026-12-01)
+
+Final result 0.671 private, from `public-csp-krr.csv`; our own `bag-gain4-noamp` scored 0.661.
+
+- **CV was the reliable guide.** `bag-gain4-noamp` scored 0.661 private against 0.651 CV; across our six
+  own files the private score sits within about 0.06 of CV, as it did for the public score.
+- **The public split was close to noise.** Its order of our own files has almost nothing to do with the
+  private order. `lgbm-bands-x3` had our worst public score (0.542) and our best private score (0.700),
+  above both picks; 5.14's lesson ("CV up, public down: trust public") was the wrong one to draw from a
+  288-action split.
+- **Per-file adaptation did not carry over.** The public pipeline dropped 0.134 (0.805 to 0.671), and
+  the banned protocol rebalancing dropped from 0.716 to 0.656, below the plain arg-max models. What looked
+  like a large transductive gain was mostly fitted to the public files. The hedge still paid +0.010 over
+  our own pick.
+- **What we would do differently:** pick finals by CV and a seed-averaged bag, never by the public score;
+  `lgbm-bands-x3` vs `bag-gain4-noamp` was a 0.016 CV difference with an interval through zero, so the
+  private winner among them was a coin toss. Averaging several close models (a blend of the band and
+  noamp families) would have reduced that variance.
+
 ## 6. Ideas not yet tried
 
 - Per-window channel normalisation in the CNN, smaller network, seed averaging (the CNN family stalls at 0.50).
@@ -305,16 +324,17 @@ CatBoost were not installed). With these, about 15 arms have landed within +/-0.
 
 ## 7. Submissions
 
-| Date | File | CV | Public LB | Note |
-|---|---|---|---|---|
-| 2026-11-30 | `public-csp-krr.csv` | | **0.805** | public per-file pipeline output, not our work (DESIGN 5.15); **final pick** |
-| 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | arg-max, calibration-free |
-| 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | per-file balanced: **prohibited** by the host FAQ; never a final pick |
-| 2026-11-26 | `bag-gain4-noamp-ds2.csv` | 0.660 | 0.544 | session-robust feature selection; -0.066 on the public LB despite +0.009 in CV; not a final pick |
-| 2026-11-25 | `bag-gain4-noamp.csv` | 0.651 | **0.610** | best legitimate public score; same as below without EMG amplitude features; 97% agreement |
-| 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | 0.588 | final pick until 2026-11-30; band covariances, 3-booster bag, 4 gain copies, arg-max |
-| 2026-11-25 | `lgbm-bands-x3.csv` | 0.635 | 0.542 | band covariances, 3 seeds, arg-max; -0.021 vs `lgbm-cov.csv` on the public LB despite +0.018 in CV |
+Private scores were published at the close (2026-12-01 00:00 UTC).
 
-The public split is small (at most 288 scored actions after the overlap exclusion, likely a fraction of
-them): a 0.02 swing is a few windows. CV (1,679 windows, 28 sessions) stays the evidence; neither result
-is decisive.
+| Date | File | CV | Public LB | Private LB | Note |
+|---|---|---|---|---|---|
+| 2026-11-30 | `public-csp-krr.csv` | | 0.805 | **0.671** | public per-file pipeline output, not our work (DESIGN 5.15); **final pick** |
+| 2026-11-26 | `bag-gain4-noamp-ds2.csv` | 0.660 | 0.544 | 0.617 | session-robust feature selection; not a final pick |
+| 2026-11-25 | `bag-gain4-noamp.csv` | 0.651 | 0.610 | 0.661 | our best CV; **final pick** |
+| 2026-11-25 | `bag-bands-gain4.csv` | 0.646 | 0.588 | 0.657 | final pick until 2026-11-30 |
+| 2026-11-25 | `lgbm-bands-x3.csv` | 0.635 | 0.542 | **0.700** | band covariances, 3 seeds, single boosters; best private score, not picked |
+| 2026-11-25 | `lgbm-cov-bal-balanced.csv` | 0.717 | 0.716 | 0.656 | per-file balanced: **prohibited** by the host FAQ; never a final pick |
+| 2026-11-25 | `lgbm-cov.csv` | 0.617 | 0.563 | 0.612 | arg-max, calibration-free |
+
+The public split is small (at most 288 scored actions after the overlap exclusion): a 0.02 swing is a few
+windows. See 5.16 for what the private scores say about it.
